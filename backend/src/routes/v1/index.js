@@ -1,9 +1,17 @@
 import { Router } from "express";
+import adminRoutes from "./admin.routes.js";
+import authRoutes from "./auth.routes.js";
 import healthRoutes from "./health.routes.js";
+import roleRoutes from "./role.routes.js";
+import userRoutes from "./user.routes.js";
 
 const router = Router();
 
 // Version 1 API routes (/api/v1/*)
 router.use("/health", healthRoutes);
+router.use("/auth", authRoutes);
+router.use("/users", userRoutes);
+router.use("/admin", adminRoutes);
+router.use("/", roleRoutes);
 
 export default router;

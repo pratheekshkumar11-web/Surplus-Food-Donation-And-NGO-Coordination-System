@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { getDashboardPathForRole, useAuth } from "../../context/AuthContext.jsx";
+import { Badge } from "../ui/Badge.jsx";
 import Button from "../ui/Button.jsx";
 import {
   ChevronDownIcon,
@@ -33,10 +35,12 @@ const DASHBOARD_LINKS = [
 ];
 
 export default function Navbar() {
+  const { user, isAuthenticated, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     setMobileOpen(false);
@@ -67,6 +71,11 @@ export default function Navbar() {
       window.removeEventListener("keydown", handleEscape);
     };
   }, []);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login");
+  };
 
   const isDashboardActive = location.pathname.startsWith("/dashboard");
 
@@ -154,12 +163,30 @@ export default function Navbar() {
           <ThemeToggle />
 
           <div className="navbar__auth-actions">
-            <Button variant="ghost" size="sm" to="/login">
-              Log In
-            </Button>
-            <Button variant="primary" size="sm" to="/signup">
-              Get Started
-            </Button>
+            {isAuthenticated && user ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  to={getDashboardPathForRole(user.role)}
+                >
+                  <span>{user.fullName}</span>
+                  <Badge variant="forest">{user.role}</Badge>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  Log Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" to="/login">
+                  Log In
+                </Button>
+                <Button variant="primary" size="sm" to="/signup">
+                  Get Started
+                </Button>
+              </>
+            )}
           </div>
 
           <button
@@ -195,7 +222,7 @@ export default function Navbar() {
           </div>
 
           <div className="mobile-drawer__group">
-            <span className="mobile-drawer__label">Role Dashboards (Preview)</span>
+            <span className="mobile-drawer__label">Role Dashboards</span>
             {DASHBOARD_LINKS.map((item) => (
               <NavLink key={item.to} to={item.to} className="navbar__link">
                 {item.label}
@@ -204,12 +231,35 @@ export default function Navbar() {
           </div>
 
           <div className="mobile-drawer__actions">
-            <Button variant="outline" size="sm" to="/login" fullWidth>
-              Log In
-            </Button>
-            <Button variant="primary" size="sm" to="/signup" fullWidth>
-              Sign Up
-            </Button>
+            {isAuthenticated && user ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  to={getDashboardPathForRole(user.role)}
+                  fullWidth
+                >
+                  My Dashboard ({user.role})
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleLogout}
+                  fullWidth
+                >
+                  Log Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" size="sm" to="/login" fullWidth>
+                  Log In
+                </Button>
+                <Button variant="primary" size="sm" to="/signup" fullWidth>
+                  Sign Up
+                </Button>
+              </>
+            )}
           </div>
         </nav>
       )}

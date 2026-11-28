@@ -1,52 +1,64 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import { Link, useNavigate } from "react-router-dom";
+import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import { EyeIcon, EyeOffIcon } from "../components/ui/Icons.jsx";
 import { Checkbox, Input, Select } from "../components/ui/Input.jsx";
-import Modal from "../components/ui/Modal.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
+import { getDashboardPathForRole, useAuth } from "../context/AuthContext.jsx";
 import PublicLayout from "../layouts/PublicLayout.jsx";
 
 const ROLE_OPTIONS = [
   {
-    value: "donor",
+    value: "DONOR",
     title: "Food Donor",
-    description: "Kitchen, restaurant, hostel, or event listing surplus food.",
+    description: "Kitchen, restaurant, hostel, or business listing surplus food.",
   },
   {
-    value: "ngo",
+    value: "NGO",
     title: "NGO / Shelter",
-    description: "Verified nonprofit claiming batches for meal distribution.",
+    description: "Verified nonprofit claiming surplus meals for distribution.",
   },
   {
-    value: "volunteer",
+    value: "VOLUNTEER",
     title: "Volunteer",
     description: "Community courier assisting with pickup and drop-off runs.",
   },
 ];
 
 export default function SignupPage() {
-  const [role, setRole] = useState("donor");
+  const { register } = useAuth();
+  const navigate = useNavigate();
+
+  const [role, setRole] = useState("DONOR");
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [serverError, setServerError] = useState("");
   const [form, setForm] = useState({
     fullName: "",
+    contactPerson: "",
     email: "",
     phone: "",
-    organization: "",
-    registrationId: "",
-    vehicleType: "hatchback",
-    neighborhood: "",
+    organizationName: "",
+    address: "",
+    serviceArea: "",
+    latitude: "",
+    longitude: "",
+    registrationNumber: "",
+    dailyMealCapacity: "",
+    hasColdStorage: false,
+    vehicleType: "Hatchback / Sedan",
+    isAvailable: true,
     password: "",
     confirmPassword: "",
     acceptedGuidelines: false,
   });
   const [errors, setErrors] = useState({});
-  const [previewModalOpen, setPreviewModalOpen] = useState(false);
 
   const updateField = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }));
+    setServerError("");
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: "" }));
     }
@@ -54,20 +66,64 @@ export default function SignupPage() {
 
   const validate = () => {
     const nextErrors = {};
-    if (!form.fullName.trim()) nextErrors.fullName = "Full name is required.";
+
     if (!form.email.trim() || !form.email.includes("@")) {
       nextErrors.email = "Enter a valid email address.";
     }
-    if (!form.phone.trim()) nextErrors.phone = "Contact phone is required.";
-    if ((role === "donor" || role === "ngo") && !form.organization.trim()) {
-      nextErrors.organization = "Organization or kitchen name is required.";
+    if (!form.phone.trim() || form.phone.trim().length < 7) {
+      nextErrors.phone = "Enter a valid phone number (min 7 characters).";
     }
-    if (role === "ngo" && !form.registrationId.trim()) {
-      nextErrors.registrationId = "NGO registration ID is required for verification.";
+
+    if (role === "DONOR") {
+      if (!form.fullName.trim() || form.fullName.trim().length < 2) {
+        nextErrors.fullName = "Your name is required.";
+      }
+      if (
+        !form.organizationName.trim() ||
+        form.organizationName.trim().length < 2
+      ) {
+        nextErrors.organizationName =
+          "Organization or business name is required.";
+      }
+      if (!form.address.trim() || form.address.trim().length < 4) {
+        nextErrors.address = "Pickup address is required.";
+      }
+      const hasLat = form.latitude.trim() !== "";
+      const hasLng = form.longitude.trim() !== "";
+      if (hasLat !== hasLng) {
+        nextErrors[hasLat ? "longitude" : "latitude"] =
+          "Provide both latitude and longitude together.";
+      }
     }
-    if (!form.neighborhood.trim()) {
-      nextErrors.neighborhood = "Neighborhood or primary service zone is required.";
+
+    if (role === "NGO") {
+      if (
+        !form.organizationName.trim() ||
+        form.organizationName.trim().length < 2
+      ) {
+        nextErrors.organizationName = "Organization name is required.";
+      }
+      if (!form.contactPerson.trim() || form.contactPerson.trim().length < 2) {
+        nextErrors.contactPerson = "Contact person name is required.";
+      }
+      if (!form.address.trim() || form.address.trim().length < 4) {
+        nextErrors.address = "Organization address is required.";
+      }
+      if (!form.serviceArea.trim() || form.serviceArea.trim().length < 2) {
+        nextErrors.serviceArea = "Service area is required.";
+      }
     }
+
+    if (role === "VOLUNTEER") {
+      if (!form.fullName.trim() || form.fullName.trim().length < 2) {
+        nextErrors.fullName = "Full name is required.";
+      }
+      if (!form.address.trim() && !form.serviceArea.trim()) {
+        nextErrors.serviceArea =
+          "Provide either a street address or a service area.";
+      }
+    }
+
     if (form.password.length < 8) {
       nextErrors.password = "Password must be at least 8 characters.";
     }
@@ -78,15 +134,89 @@ export default function SignupPage() {
       nextErrors.acceptedGuidelines =
         "Please confirm adherence to food handling safety guidelines.";
     }
+
     return nextErrors;
   };
 
-  const handleSubmit = (event) => {
+  const buildPayload = () => {
+    const base = {
+      role,
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      password: form.password,
+    };
+
+    if (role === "DONOR") {
+      return {
+        ...base,
+        fullName: form.fullName.trim(),
+        organizationName: form.organizationName.trim(),
+        address: form.address.trim(),
+        ...(form.latitude.trim() !== ""
+          ? { latitude: Number(form.latitude) }
+          : {}),
+        ...(form.longitude.trim() !== ""
+          ? { longitude: Number(form.longitude) }
+          : {}),
+      };
+    }
+
+    if (role === "NGO") {
+      return {
+        ...base,
+        organizationName: form.organizationName.trim(),
+        contactPerson: form.contactPerson.trim(),
+        address: form.address.trim(),
+        serviceArea: form.serviceArea.trim(),
+        hasColdStorage: form.hasColdStorage,
+        ...(form.registrationNumber.trim()
+          ? { registrationNumber: form.registrationNumber.trim() }
+          : {}),
+        ...(form.dailyMealCapacity.trim()
+          ? { dailyMealCapacity: Number(form.dailyMealCapacity) }
+          : {}),
+      };
+    }
+
+    return {
+      ...base,
+      fullName: form.fullName.trim(),
+      ...(form.address.trim() ? { address: form.address.trim() } : {}),
+      ...(form.serviceArea.trim()
+        ? { serviceArea: form.serviceArea.trim() }
+        : {}),
+      vehicleType: form.vehicleType,
+      isAvailable: form.isAvailable,
+    };
+  };
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = validate();
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) {
-      setPreviewModalOpen(true);
+    setServerError("");
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const user = await register(buildPayload());
+      navigate(getDashboardPathForRole(user?.role));
+    } catch (err) {
+      if (Array.isArray(err.details) && err.details.length > 0) {
+        const mapped = {};
+        for (const issue of err.details) {
+          if (issue.field && !mapped[issue.field]) {
+            mapped[issue.field] = issue.message;
+          }
+        }
+        setErrors((prev) => ({ ...prev, ...mapped }));
+      }
+      setServerError(err.message || "Unable to complete registration.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -96,13 +226,22 @@ export default function SignupPage() {
         <PageHeader
           eyebrow="Onboarding"
           title="Create a Coordination Account"
-          subtitle="Register as a food donor, verified NGO, or volunteer courier. Role-specific verification keeps food handoffs safe and traceable."
-          mockNotice="Form validation works locally; submitting opens a UI preview modal without sending data to a backend."
+          subtitle="Register as a food donor, verified NGO, or volunteer courier. Role-specific registration connects directly to the authentication API."
         />
 
         <div className="grid-asymmetric">
           <Card>
             <form onSubmit={handleSubmit} noValidate className="form-stack">
+              {serverError && (
+                <div
+                  className="alert-banner alert-banner--terracotta"
+                  role="alert"
+                >
+                  <strong className="text-sm">Registration Error</strong>
+                  <p className="text-sm text-secondary">{serverError}</p>
+                </div>
+              )}
+
               <fieldset style={{ border: "none" }}>
                 <legend className="field__label" style={{ marginBottom: "0.5rem" }}>
                   Select Account Role
@@ -124,7 +263,11 @@ export default function SignupPage() {
                             name="accountRole"
                             value={option.value}
                             checked={selected}
-                            onChange={() => setRole(option.value)}
+                            onChange={() => {
+                              setRole(option.value);
+                              setErrors({});
+                              setServerError("");
+                            }}
                           />
                         </div>
                         <span className="text-xs text-secondary">
@@ -136,88 +279,240 @@ export default function SignupPage() {
                 </div>
               </fieldset>
 
-              <div className="form-grid-2">
-                <Input
-                  label="Full Name"
-                  required
-                  placeholder="e.g., Ananya Rao"
-                  value={form.fullName}
-                  onChange={(e) => updateField("fullName", e.target.value)}
-                  error={errors.fullName}
-                />
-                <Input
-                  label="Phone Number"
-                  type="tel"
-                  required
-                  placeholder="e.g., +91 98450 00000"
-                  value={form.phone}
-                  onChange={(e) => updateField("phone", e.target.value)}
-                  error={errors.phone}
-                />
-              </div>
+              {role === "NGO" ? (
+                <div className="form-grid-2">
+                  <Input
+                    label="Organization Name"
+                    required
+                    placeholder="e.g., Hope Kitchen Shelter"
+                    value={form.organizationName}
+                    onChange={(e) =>
+                      updateField("organizationName", e.target.value)
+                    }
+                    error={errors.organizationName}
+                  />
+                  <Input
+                    label="Contact Person"
+                    required
+                    placeholder="e.g., Farah Siddiqui"
+                    value={form.contactPerson}
+                    onChange={(e) =>
+                      updateField("contactPerson", e.target.value)
+                    }
+                    error={errors.contactPerson}
+                  />
+                </div>
+              ) : (
+                <div className="form-grid-2">
+                  <Input
+                    label="Full Name"
+                    required
+                    placeholder="e.g., Ananya Rao"
+                    value={form.fullName}
+                    onChange={(e) => updateField("fullName", e.target.value)}
+                    error={errors.fullName}
+                  />
+                  <Input
+                    label="Phone Number"
+                    type="tel"
+                    required
+                    placeholder="e.g., +91 98450 00000"
+                    value={form.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    error={errors.phone}
+                  />
+                </div>
+              )}
 
-              <Input
-                label="Email Address"
-                type="email"
-                required
-                placeholder="coordinator@organization.org"
-                value={form.email}
-                onChange={(e) => updateField("email", e.target.value)}
-                error={errors.email}
-              />
+              {role === "NGO" && (
+                <div className="form-grid-2">
+                  <Input
+                    label="Email Address"
+                    type="email"
+                    required
+                    placeholder="coordinator@ngo.org"
+                    value={form.email}
+                    onChange={(e) => updateField("email", e.target.value)}
+                    error={errors.email}
+                  />
+                  <Input
+                    label="Phone Number"
+                    type="tel"
+                    required
+                    placeholder="e.g., +91 98450 00000"
+                    value={form.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    error={errors.phone}
+                  />
+                </div>
+              )}
 
-              {(role === "donor" || role === "ngo") && (
+              {role !== "NGO" && (
                 <Input
-                  label={
-                    role === "donor"
-                      ? "Kitchen / Organization Name"
-                      : "Registered NGO / Shelter Name"
-                  }
+                  label="Email Address"
+                  type="email"
                   required
-                  placeholder={
-                    role === "donor"
-                      ? "e.g., Greenleaf University Dining Hall"
-                      : "e.g., Hope Kitchen Shelter"
-                  }
-                  value={form.organization}
-                  onChange={(e) => updateField("organization", e.target.value)}
-                  error={errors.organization}
+                  placeholder="coordinator@organization.org"
+                  value={form.email}
+                  onChange={(e) => updateField("email", e.target.value)}
+                  error={errors.email}
                 />
               )}
 
-              {role === "ngo" && (
-                <Input
-                  label="Nonprofit Registration Number"
-                  required
-                  placeholder="e.g., NGO-BLR-2021-449"
-                  hint="Reviewed by system administrators before claim access is enabled."
-                  value={form.registrationId}
-                  onChange={(e) => updateField("registrationId", e.target.value)}
-                  error={errors.registrationId}
-                />
+              {role === "DONOR" && (
+                <>
+                  <Input
+                    label="Organization or Business Name"
+                    required
+                    placeholder="e.g., Greenleaf University Dining Hall"
+                    value={form.organizationName}
+                    onChange={(e) =>
+                      updateField("organizationName", e.target.value)
+                    }
+                    error={errors.organizationName}
+                  />
+                  <Input
+                    label="Pickup Address"
+                    required
+                    placeholder="e.g., 12th Main Road, Indiranagar East"
+                    value={form.address}
+                    onChange={(e) => updateField("address", e.target.value)}
+                    error={errors.address}
+                  />
+                  <div className="form-grid-2">
+                    <Input
+                      label="Latitude (Optional)"
+                      type="number"
+                      step="any"
+                      placeholder="e.g., 12.9784"
+                      value={form.latitude}
+                      onChange={(e) => updateField("latitude", e.target.value)}
+                      error={errors.latitude}
+                    />
+                    <Input
+                      label="Longitude (Optional)"
+                      type="number"
+                      step="any"
+                      placeholder="e.g., 77.6408"
+                      value={form.longitude}
+                      onChange={(e) => updateField("longitude", e.target.value)}
+                      error={errors.longitude}
+                    />
+                  </div>
+                </>
               )}
 
-              {role === "volunteer" && (
-                <Select
-                  label="Primary Transport Mode"
-                  value={form.vehicleType}
-                  onChange={(e) => updateField("vehicleType", e.target.value)}
-                  options={[
-                    { value: "bicycle", label: "Cargo Bicycle / Two-Wheeler" },
-                    { value: "hatchback", label: "Hatchback / Sedan" },
-                    { value: "van", label: "Insulated Van / Mini-Truck" },
-                  ]}
-                />
+              {role === "NGO" && (
+                <>
+                  <Input
+                    label="Organization Address"
+                    required
+                    placeholder="e.g., 100ft Road, Indiranagar"
+                    value={form.address}
+                    onChange={(e) => updateField("address", e.target.value)}
+                    error={errors.address}
+                  />
+                  <div className="form-grid-2">
+                    <Input
+                      label="Service Area"
+                      required
+                      placeholder="e.g., East Bengaluru / Indiranagar"
+                      value={form.serviceArea}
+                      onChange={(e) =>
+                        updateField("serviceArea", e.target.value)
+                      }
+                      error={errors.serviceArea}
+                    />
+                    <Input
+                      label="Registration Number (Optional)"
+                      placeholder="e.g., NGO-BLR-2021-449"
+                      value={form.registrationNumber}
+                      onChange={(e) =>
+                        updateField("registrationNumber", e.target.value)
+                      }
+                      error={errors.registrationNumber}
+                    />
+                  </div>
+                  <div className="form-grid-2">
+                    <Input
+                      label="Daily Meal Capacity (Optional)"
+                      type="number"
+                      min="1"
+                      placeholder="e.g., 200"
+                      value={form.dailyMealCapacity}
+                      onChange={(e) =>
+                        updateField("dailyMealCapacity", e.target.value)
+                      }
+                      error={errors.dailyMealCapacity}
+                    />
+                    <div style={{ display: "flex", alignItems: "center", paddingTop: "1.3rem" }}>
+                      <Checkbox
+                        label="Facility has cold storage"
+                        checked={form.hasColdStorage}
+                        onChange={(e) =>
+                          updateField("hasColdStorage", e.target.checked)
+                        }
+                      />
+                    </div>
+                  </div>
+                </>
               )}
 
-              <Input
-                label="Primary Neighborhood / Zone"
-                required
-                placeholder="e.g., Indiranagar East"
-                value={form.neighborhood}
-                onChange={(e) => updateField("neighborhood", e.target.value)}
-                error={errors.neighborhood}
-              />
+              {role === "VOLUNTEER" && (
+                <>
+                  <div className="form-grid-2">
+                    <Input
+                      label="Service Area"
+                      placeholder="e.g., Indiranagar & Domlur"
+                      hint="Provide service area or address below"
+                      value={form.serviceArea}
+                      onChange={(e) =>
+                        updateField("serviceArea", e.target.value)
+                      }
+                      error={errors.serviceArea}
+                    />
+                    <Input
+                      label="Address (Optional if Service Area set)"
+                      placeholder="e.g., 4th Cross, Domlur"
+                      value={form.address}
+                      onChange={(e) => updateField("address", e.target.value)}
+                      error={errors.address}
+                    />
+                  </div>
+                  <div className="form-grid-2">
+                    <Select
+                      label="Primary Transport Mode"
+                      value={form.vehicleType}
+                      onChange={(e) =>
+                        updateField("vehicleType", e.target.value)
+                      }
+                      options={[
+                        {
+                          value: "Cargo Bicycle / Two-Wheeler",
+                          label: "Cargo Bicycle / Two-Wheeler",
+                        },
+                        {
+                          value: "Hatchback / Sedan",
+                          label: "Hatchback / Sedan",
+                        },
+                        {
+                          value: "Insulated Van / Mini-Truck",
+                          label: "Insulated Van / Mini-Truck",
+                        },
+                      ]}
+                    />
+                    <div style={{ display: "flex", alignItems: "center", paddingTop: "1.3rem" }}>
+                      <Checkbox
+                        label="Currently available for pickup runs"
+                        checked={form.isAvailable}
+                        onChange={(e) =>
+                          updateField("isAvailable", e.target.checked)
+                        }
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="form-grid-2">
                 <Input
@@ -244,7 +539,9 @@ export default function SignupPage() {
                   type={showPassword ? "text" : "password"}
                   required
                   value={form.confirmPassword}
-                  onChange={(e) => updateField("confirmPassword", e.target.value)}
+                  onChange={(e) =>
+                    updateField("confirmPassword", e.target.value)
+                  }
                   error={errors.confirmPassword}
                 />
               </div>
@@ -268,8 +565,13 @@ export default function SignupPage() {
                     Sign in
                   </Link>
                 </span>
-                <Button type="submit" variant="primary" size="md">
-                  Preview Registration
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? "Creating Account..." : "Create Account"}
                 </Button>
               </div>
             </form>
@@ -277,84 +579,25 @@ export default function SignupPage() {
 
           <aside className="stack-md">
             <Card variant="mint" className="stack-sm">
-              <Badge variant="forest">Verification Workflow</Badge>
-              <h2 style={{ fontSize: "1.2rem" }}>How onboarding works</h2>
+              <Badge variant="forest">Role Security &amp; Verification</Badge>
+              <h2 style={{ fontSize: "1.2rem" }}>Onboarding Policy</h2>
               <p className="text-sm text-secondary">
-                To ensure safe food distribution, NGOs undergo manual document
-                review by administrators before claiming meals. Donors and
-                volunteers verify contact numbers and local service zones.
+                NGO accounts are registered with <strong>PENDING</strong>{" "}
+                verification status until reviewed by an administrator.
+                Administrator accounts cannot be created via public signup.
               </p>
             </Card>
 
             <Card className="stack-sm">
-              <h3 style={{ fontSize: "1rem" }}>Want to explore dashboards first?</h3>
+              <h3 style={{ fontSize: "1rem" }}>Session Security</h3>
               <p className="text-sm text-secondary">
-                Inspect static role layouts directly without creating an account:
+                Authentication uses signed JWTs stored in an{" "}
+                <strong>HttpOnly cookie</strong> rather than browser{" "}
+                <code>localStorage</code> to mitigate token theft via XSS.
               </p>
-              <div className="stack-sm">
-                <Button variant="outline" size="sm" to="/dashboard/donor">
-                  Donor Dashboard Preview
-                </Button>
-                <Button variant="outline" size="sm" to="/dashboard/ngo">
-                  NGO Dashboard Preview
-                </Button>
-                <Button variant="outline" size="sm" to="/dashboard/volunteer">
-                  Volunteer Dashboard Preview
-                </Button>
-              </div>
             </Card>
           </aside>
         </div>
-
-        <Modal
-          isOpen={previewModalOpen}
-          onClose={() => setPreviewModalOpen(false)}
-          title="Registration Payload Preview"
-          subtitle="Client-side validation passed. No account was created because backend integration is pending."
-          footer={
-            <>
-              <Button variant="outline" onClick={() => setPreviewModalOpen(false)}>
-                Edit Form
-              </Button>
-              <Button variant="primary" to={`/dashboard/${role}`}>
-                Open {role.toUpperCase()} Dashboard Preview
-              </Button>
-            </>
-          }
-        >
-          <div className="stack-md">
-            <MockNotice
-              label="Backend Not Connected"
-              message="In the authentication phase, this form will submit to Express + Prisma and issue a JWT."
-            />
-            <div
-              className="stack-sm text-sm"
-              style={{
-                padding: "1rem",
-                borderRadius: "var(--radius-md)",
-                backgroundColor: "var(--bg-surface-subtle)",
-              }}
-            >
-              <div>
-                <strong>Role:</strong> {role}
-              </div>
-              <div>
-                <strong>Name:</strong> {form.fullName}
-              </div>
-              <div>
-                <strong>Email:</strong> {form.email}
-              </div>
-              <div>
-                <strong>Zone:</strong> {form.neighborhood}
-              </div>
-              {form.organization && (
-                <div>
-                  <strong>Organization:</strong> {form.organization}
-                </div>
-              )}
-            </div>
-          </div>
-        </Modal>
       </PageContainer>
     </PublicLayout>
   );

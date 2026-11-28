@@ -37,8 +37,29 @@ const envSchema = z
         (value) => value === "" || postgresUrlPattern.test(value),
         "DATABASE_URL must start with postgresql:// or postgres://"
       ),
-    JWT_SECRET: z.string().trim().optional().default(""),
+    JWT_SECRET: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (value) => value === "" || value.length >= 16,
+        "JWT_SECRET must be at least 16 characters when configured"
+      ),
     JWT_EXPIRES_IN: z.string().trim().optional().default("7d"),
+    AUTH_COOKIE_NAME: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .default("sf_auth_token"),
+    ADMIN_SEED_NAME: z
+      .string()
+      .trim()
+      .optional()
+      .default("Platform Administrator"),
+    ADMIN_SEED_EMAIL: z.string().trim().optional().default(""),
+    ADMIN_SEED_PASSWORD: z.string().optional().default(""),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && !data.DATABASE_URL) {
@@ -48,22 +69,18 @@ const envSchema = z
         message: "DATABASE_URL is required in production mode",
       });
     }
-    if (
-      data.NODE_ENV === "production" &&
-      data.JWT_SECRET &&
-      data.JWT_SECRET.length < 16
-    ) {
+    if (data.NODE_ENV === "production" && !data.JWT_SECRET) {
       ctx.addIssue({
         code: "custom",
         path: ["JWT_SECRET"],
-        message: "JWT_SECRET must be at least 16 characters in production",
+        message: "JWT_SECRET is required in production mode",
       });
     }
   });
 
 /**
  * Validate raw environment variables and return normalized configuration.
- * Never logs raw secret values on validation failure.
+ * Never logs or hardcodes secret values.
  */
 export function validateEnv(rawEnv = process.env) {
   const parsed = envSchema.safeParse({
@@ -73,6 +90,10 @@ export function validateEnv(rawEnv = process.env) {
     DATABASE_URL: rawEnv.DATABASE_URL ?? "",
     JWT_SECRET: rawEnv.JWT_SECRET ?? "",
     JWT_EXPIRES_IN: rawEnv.JWT_EXPIRES_IN || undefined,
+    AUTH_COOKIE_NAME: rawEnv.AUTH_COOKIE_NAME || undefined,
+    ADMIN_SEED_NAME: rawEnv.ADMIN_SEED_NAME || undefined,
+    ADMIN_SEED_EMAIL: rawEnv.ADMIN_SEED_EMAIL ?? "",
+    ADMIN_SEED_PASSWORD: rawEnv.ADMIN_SEED_PASSWORD ?? "",
   });
 
   if (!parsed.success) {
@@ -90,8 +111,13 @@ export function validateEnv(rawEnv = process.env) {
     clientOrigin: data.CLIENT_ORIGIN,
     databaseUrl: data.DATABASE_URL,
     isDatabaseConfigured: Boolean(data.DATABASE_URL),
+    jwtSecret: data.JWT_SECRET,
     jwtSecretConfigured: Boolean(data.JWT_SECRET),
     jwtExpiresIn: data.JWT_EXPIRES_IN,
+    authCookieName: data.AUTH_COOKIE_NAME,
+    adminSeedName: data.ADMIN_SEED_NAME,
+    adminSeedEmail: data.ADMIN_SEED_EMAIL,
+    adminSeedPassword: data.ADMIN_SEED_PASSWORD,
   };
 }
 
@@ -102,6 +128,11 @@ try {
   if (!env.isDatabaseConfigured && env.nodeEnv !== "test") {
     logger.warn(
       "DATABASE_URL is not set. Set it in backend/.env to enable PostgreSQL connectivity."
+    );
+  }
+  if (!env.jwtSecretConfigured && env.nodeEnv !== "test") {
+    logger.warn(
+      "JWT_SECRET is not set. Authentication routes require JWT_SECRET in backend/.env."
     );
   }
 } catch (error) {

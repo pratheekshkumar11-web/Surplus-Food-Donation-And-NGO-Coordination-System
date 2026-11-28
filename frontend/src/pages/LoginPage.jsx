@@ -1,29 +1,37 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import { Link, useNavigate } from "react-router-dom";
+import { MockNotice } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import { EyeIcon, EyeOffIcon } from "../components/ui/Icons.jsx";
-import { Checkbox, Input } from "../components/ui/Input.jsx";
+import { Input } from "../components/ui/Input.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
+import { getDashboardPathForRole, useAuth } from "../context/AuthContext.jsx";
 import PublicLayout from "../layouts/PublicLayout.jsx";
 
 const ROLE_DASHBOARD_LINKS = [
   { label: "Food Donor Workspace", to: "/dashboard/donor", tag: "Donor" },
   { label: "NGO Coordinator Workspace", to: "/dashboard/ngo", tag: "NGO" },
-  { label: "Volunteer Courier Workspace", to: "/dashboard/volunteer", tag: "Volunteer" },
+  {
+    label: "Volunteer Courier Workspace",
+    to: "/dashboard/volunteer",
+    tag: "Volunteer",
+  },
   { label: "Administrator Workspace", to: "/dashboard/admin", tag: "Admin" },
 ];
 
 export default function LoginPage() {
+  const { login, user, isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [rememberDevice, setRememberDevice] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
-  const [previewSubmitted, setPreviewSubmitted] = useState(false);
+  const [serverError, setServerError] = useState("");
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = {};
     if (!email.trim() || !email.includes("@")) {
@@ -33,7 +41,24 @@ export default function LoginPage() {
       nextErrors.password = "Enter your password.";
     }
     setErrors(nextErrors);
-    setPreviewSubmitted(Object.keys(nextErrors).length === 0);
+    setServerError("");
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const authenticatedUser = await login({
+        email: email.trim(),
+        password,
+      });
+      navigate(getDashboardPathForRole(authenticatedUser?.role));
+    } catch (err) {
+      setServerError(err.message || "Unable to sign in.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -42,21 +67,39 @@ export default function LoginPage() {
         <PageHeader
           eyebrow="Authentication"
           title="Sign In"
-          subtitle="Access your Surplus Food Donation & NGO Coordination workspace."
+          subtitle="Sign in with your Surplus Food Donation & NGO Coordination account."
         />
 
         <div className="stack-lg">
+          {isAuthenticated && user && (
+            <div className="alert-banner" role="status">
+              <strong className="text-sm">
+                Currently signed in as {user.fullName} ({user.role})
+              </strong>
+              <div className="row-wrap" style={{ marginTop: "0.35rem" }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  to={getDashboardPathForRole(user.role)}
+                >
+                  Open My Dashboard
+                </Button>
+                <Button variant="outline" size="sm" to="/settings">
+                  Profile &amp; Settings
+                </Button>
+              </div>
+            </div>
+          )}
+
           <Card>
             <form onSubmit={handleSubmit} noValidate className="form-stack">
-              {previewSubmitted && (
-                <div className="alert-banner" role="status">
-                  <div className="row-wrap">
-                    <Badge variant="mint">Validation Passed (UI Preview)</Badge>
-                  </div>
-                  <p className="text-sm text-secondary">
-                    JWT authentication is not connected in Phase 2. Use the
-                    direct role links below to inspect the static dashboards.
-                  </p>
+              {serverError && (
+                <div
+                  className="alert-banner alert-banner--terracotta"
+                  role="alert"
+                >
+                  <strong className="text-sm">Sign-In Failed</strong>
+                  <p className="text-sm text-secondary">{serverError}</p>
                 </div>
               )}
 
@@ -69,7 +112,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  setPreviewSubmitted(false);
+                  setServerError("");
                   if (errors.email) setErrors((p) => ({ ...p, email: "" }));
                 }}
                 error={errors.email}
@@ -83,7 +126,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
-                  setPreviewSubmitted(false);
+                  setServerError("");
                   if (errors.password) setErrors((p) => ({ ...p, password: "" }));
                 }}
                 error={errors.password}
@@ -99,22 +142,14 @@ export default function LoginPage() {
                 }
               />
 
-              <div className="row-between">
-                <Checkbox
-                  label="Remember this device"
-                  checked={rememberDevice}
-                  onChange={(e) => setRememberDevice(e.target.checked)}
-                />
-                <span
-                  className="text-xs text-muted"
-                  title="Password recovery requires backend email service"
-                >
-                  Password reset pending backend
-                </span>
-              </div>
-
-              <Button type="submit" variant="primary" size="md" fullWidth>
-                Validate Sign-In Preview
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Signing In..." : "Sign In"}
               </Button>
 
               <p className="text-sm text-secondary" style={{ textAlign: "center" }}>
@@ -131,13 +166,13 @@ export default function LoginPage() {
 
           <Card variant="subtle" className="stack-md">
             <MockNotice
-              label="Role Dashboard Previews"
-              message="Authentication is mocked in Phase 2. Select any role below to inspect its layout."
+              label="Static Layout Previews"
+              message="Need to inspect UI layouts without signing in? These links open static mock previews."
             />
             <div className="grid-2" style={{ gap: "0.65rem" }}>
               {ROLE_DASHBOARD_LINKS.map((item) => (
                 <Button key={item.to} variant="outline" size="sm" to={item.to}>
-                  {item.tag}: Open Preview
+                  {item.tag}: Layout Preview
                 </Button>
               ))}
             </div>

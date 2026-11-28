@@ -1,3 +1,4 @@
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import env from "./config/env.js";
@@ -11,14 +12,16 @@ const app = express();
 // Attach request IDs and log all incoming requests and durations.
 app.use(requestLogger);
 
-// Enable Cross-Origin Resource Sharing for the Vite frontend.
+// Allow credentials so HttpOnly authentication cookies work across Vite <-> Express.
 app.use(
   cors({
     origin: env.clientOrigin,
+    credentials: true,
   })
 );
 
-// Parse incoming JSON and form-encoded request bodies.
+// Parse cookies, JSON, and form-encoded payloads.
+app.use(cookieParser());
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 

@@ -1,43 +1,165 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Badge, MockNotice } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
-import { Input, Switch } from "../components/ui/Input.jsx";
+import { Checkbox, Input, Switch } from "../components/ui/Input.jsx";
+import Modal from "../components/ui/Modal.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import { useTheme } from "../context/ThemeContext.jsx";
 import { MOCK_USER_PROFILE } from "../data/mockData.js";
 import PublicLayout from "../layouts/PublicLayout.jsx";
 
+function buildProfileFormState(user) {
+  if (!user) {
+    return {
+      fullName: "",
+      email: "",
+      phone: "",
+      organizationName: "",
+      contactPerson: "",
+      address: "",
+      serviceArea: "",
+      vehicleType: "",
+      isAvailable: true,
+    };
+  }
+
+  return {
+    fullName: user.fullName || "",
+    email: user.email || "",
+    phone: user.phone || "",
+    organizationName:
+      user.donorProfile?.organizationName ||
+      user.ngoProfile?.organizationName ||
+      "",
+    contactPerson: user.ngoProfile?.contactPerson || "",
+    address:
+      user.donorProfile?.address ||
+      user.ngoProfile?.address ||
+      user.volunteerProfile?.address ||
+      "",
+    serviceArea:
+      user.ngoProfile?.serviceArea ||
+      user.volunteerProfile?.serviceArea ||
+      "",
+    vehicleType: user.volunteerProfile?.vehicleType || "",
+    isAvailable: user.volunteerProfile?.isAvailable ?? true,
+  };
+}
+
 export default function SettingsPage() {
   const { theme, toggleTheme } = useTheme();
-  const [profile, setProfile] = useState({
-    fullName: MOCK_USER_PROFILE.fullName,
-    email: MOCK_USER_PROFILE.email,
-    phone: MOCK_USER_PROFILE.phone,
-    organization: MOCK_USER_PROFILE.organization,
-    neighborhood: MOCK_USER_PROFILE.neighborhood,
-  });
+  const {
+    user,
+    isAuthenticated,
+    isLoading,
+    updateProfile,
+    deactivateAccount,
+  } = useAuth();
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState(() => buildProfileFormState(user));
   const [prefs, setPrefs] = useState(MOCK_USER_PROFILE.preferences);
   const [errors, setErrors] = useState({});
-  const [savedLocally, setSavedLocally] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [deactivateModalOpen, setDeactivateModalOpen] = useState(false);
+  const [isDeactivating, setIsDeactivating] = useState(false);
 
-  const handleProfileChange = (field, value) => {
-    setProfile((prev) => ({ ...prev, [field]: value }));
-    setSavedLocally(false);
+  useEffect(() => {
+    setForm(buildProfileFormState(user));
+    setSaveSuccess(false);
+    setServerError("");
+  }, [user]);
+
+  const handleFieldChange = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setSaveSuccess(false);
+    setServerError("");
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: "" }));
     }
   };
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
+    if (!isAuthenticated || !user) return;
+
     const nextErrors = {};
-    if (!profile.fullName.trim()) nextErrors.fullName = "Full name is required.";
-    if (!profile.email.trim() || !profile.email.includes("@")) {
-      nextErrors.email = "Enter a valid email address.";
+    if (!form.fullName.trim() || form.fullName.trim().length < 2) {
+      nextErrors.fullName = "Full name must be at least 2 characters.";
+    }
+    if (form.phone.trim() && form.phone.trim().length < 7) {
+      nextErrors.phone = "Phone number must be at least 7 characters.";
     }
     setErrors(nextErrors);
-    setSavedLocally(Object.keys(nextErrors).length === 0);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    const payload = {
+      fullName: form.fullName.trim(),
+      ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
+    };
+
+    if (user.role === "DONOR") {
+      payload.donorProfile = {
+        ...(form.organizationName.trim()
+          ? { organizationName: form.organizationName.trim() }
+          : {}),
+        ...(form.address.trim() ? { address: form.address.trim() } : {}),
+      };
+    } else if (user.role === "NGO") {
+      payload.ngoProfile = {
+        ...(form.organizationName.trim()
+          ? { organizationName: form.organizationName.trim() }
+          : {}),
+        ...(form.contactPerson.trim()
+          ? { contactPerson: form.contactPerson.trim() }
+          : {}),
+        ...(form.address.trim() ? { address: form.address.trim() } : {}),
+        ...(form.serviceArea.trim()
+          ? { serviceArea: form.serviceArea.trim() }
+          : {}),
+      };
+    } else if (user.role === "VOLUNTEER") {
+      payload.volunteerProfile = {
+        ...(form.address.trim() ? { address: form.address.trim() } : {}),
+        ...(form.serviceArea.trim()
+          ? { serviceArea: form.serviceArea.trim() }
+          : {}),
+        ...(form.vehicleType.trim()
+          ? { vehicleType: form.vehicleType.trim() }
+          : {}),
+        isAvailable: form.isAvailable,
+      };
+    }
+
+    setIsSaving(true);
+    setServerError("");
+    try {
+      await updateProfile(payload);
+      setSaveSuccess(true);
+    } catch (err) {
+      setServerError(err.message || "Failed to update profile.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    setIsDeactivating(true);
+    try {
+      await deactivateAccount();
+      setDeactivateModalOpen(false);
+      navigate("/login");
+    } catch (err) {
+      setServerError(err.message || "Unable to deactivate account.");
+      setDeactivateModalOpen(false);
+    } finally {
+      setIsDeactivating(false);
+    }
   };
 
   return (
@@ -46,8 +168,7 @@ export default function SettingsPage() {
         <PageHeader
           eyebrow="Preferences"
           title="Profile & Settings"
-          subtitle="Manage coordinator profile details, light/dark display theme, and rescue alert preferences."
-          mockNotice="Theme selection persists in your browser via localStorage. Profile and notification edits are local UI previews until backend APIs are connected."
+          subtitle="Manage light/dark display theme, authenticated profile details, and account status."
         />
 
         <div className="stack-lg">
@@ -76,87 +197,174 @@ export default function SettingsPage() {
           <Card className="stack-md">
             <div className="row-between">
               <div>
-                <h2 style={{ fontSize: "1.25rem" }}>Account Identity</h2>
+                <h2 style={{ fontSize: "1.25rem" }}>Account Profile</h2>
                 <p className="text-sm text-secondary">
-                  Sample coordinator details for {MOCK_USER_PROFILE.role}.
+                  {isAuthenticated && user
+                    ? `Signed in as ${user.email} (${user.role})`
+                    : "Sign in to retrieve and update your persisted PostgreSQL profile."}
                 </p>
               </div>
-              <Badge variant="neutral">Mock Profile</Badge>
+              {isAuthenticated && user ? (
+                <Badge variant="mint">{user.accountStatus}</Badge>
+              ) : (
+                <Badge variant="neutral">Not Signed In</Badge>
+              )}
             </div>
 
-            <form onSubmit={handleSave} noValidate className="form-stack">
-              {savedLocally && (
-                <MockNotice
-                  label="Updated Locally"
-                  message="Profile changes validated in browser state only. Refreshing resets to mock defaults until backend persistence is wired."
-                />
-              )}
-
-              <div className="form-grid-2">
-                <Input
-                  label="Full Name"
-                  required
-                  value={profile.fullName}
-                  onChange={(e) => handleProfileChange("fullName", e.target.value)}
-                  error={errors.fullName}
-                />
-                <Input
-                  label="Email Address"
-                  type="email"
-                  required
-                  value={profile.email}
-                  onChange={(e) => handleProfileChange("email", e.target.value)}
-                  error={errors.email}
-                />
+            {isLoading ? (
+              <p className="text-sm text-muted">Checking active session...</p>
+            ) : !isAuthenticated || !user ? (
+              <div className="alert-banner">
+                <strong className="text-sm">Authentication Required</strong>
+                <p className="text-sm text-secondary">
+                  Sign in or register an account to load and update your live
+                  profile via <code>GET /api/v1/users/me</code> and{" "}
+                  <code>PATCH /api/v1/users/me</code>.
+                </p>
+                <div className="row-wrap" style={{ marginTop: "0.4rem" }}>
+                  <Button variant="primary" size="sm" to="/login">
+                    Sign In
+                  </Button>
+                  <Button variant="outline" size="sm" to="/signup">
+                    Create Account
+                  </Button>
+                </div>
               </div>
+            ) : (
+              <form onSubmit={handleSave} noValidate className="form-stack">
+                {serverError && (
+                  <div
+                    className="alert-banner alert-banner--terracotta"
+                    role="alert"
+                  >
+                    <strong className="text-sm">Update Failed</strong>
+                    <p className="text-sm text-secondary">{serverError}</p>
+                  </div>
+                )}
 
-              <div className="form-grid-2">
-                <Input
-                  label="Phone Number"
-                  type="tel"
-                  value={profile.phone}
-                  onChange={(e) => handleProfileChange("phone", e.target.value)}
-                />
-                <Input
-                  label="Primary Neighborhood / Zone"
-                  value={profile.neighborhood}
-                  onChange={(e) =>
-                    handleProfileChange("neighborhood", e.target.value)
-                  }
-                />
-              </div>
+                {saveSuccess && (
+                  <div className="alert-banner" role="status">
+                    <strong className="text-sm">Profile Saved</strong>
+                    <p className="text-sm text-secondary">
+                      Your profile updates have been saved to PostgreSQL.
+                    </p>
+                  </div>
+                )}
 
-              <Input
-                label="Organization / Kitchen"
-                value={profile.organization}
-                onChange={(e) =>
-                  handleProfileChange("organization", e.target.value)
-                }
-              />
+                <div className="form-grid-2">
+                  <Input
+                    label="Full Name"
+                    required
+                    value={form.fullName}
+                    onChange={(e) =>
+                      handleFieldChange("fullName", e.target.value)
+                    }
+                    error={errors.fullName}
+                  />
+                  <Input
+                    label="Email Address"
+                    type="email"
+                    value={form.email}
+                    disabled
+                    hint="Email address is your unique account identifier"
+                  />
+                </div>
 
-              <div className="row-between" style={{ paddingTop: "0.4rem" }}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setProfile({
-                      fullName: MOCK_USER_PROFILE.fullName,
-                      email: MOCK_USER_PROFILE.email,
-                      phone: MOCK_USER_PROFILE.phone,
-                      organization: MOCK_USER_PROFILE.organization,
-                      neighborhood: MOCK_USER_PROFILE.neighborhood,
-                    });
-                    setSavedLocally(false);
-                    setErrors({});
-                  }}
-                >
-                  Reset Mock Defaults
-                </Button>
-                <Button type="submit" variant="primary" size="md">
-                  Save Local Preview
-                </Button>
-              </div>
-            </form>
+                <div className="form-grid-2">
+                  <Input
+                    label="Phone Number"
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => handleFieldChange("phone", e.target.value)}
+                    error={errors.phone}
+                  />
+                  {(user.role === "DONOR" || user.role === "NGO") && (
+                    <Input
+                      label="Organization Name"
+                      value={form.organizationName}
+                      onChange={(e) =>
+                        handleFieldChange("organizationName", e.target.value)
+                      }
+                    />
+                  )}
+                  {user.role === "VOLUNTEER" && (
+                    <Input
+                      label="Transport Mode"
+                      value={form.vehicleType}
+                      onChange={(e) =>
+                        handleFieldChange("vehicleType", e.target.value)
+                      }
+                    />
+                  )}
+                </div>
+
+                {user.role === "NGO" && (
+                  <div className="form-grid-2">
+                    <Input
+                      label="Contact Person"
+                      value={form.contactPerson}
+                      onChange={(e) =>
+                        handleFieldChange("contactPerson", e.target.value)
+                      }
+                    />
+                    <Input
+                      label="Service Area"
+                      value={form.serviceArea}
+                      onChange={(e) =>
+                        handleFieldChange("serviceArea", e.target.value)
+                      }
+                    />
+                  </div>
+                )}
+
+                {user.role === "VOLUNTEER" && (
+                  <>
+                    <Input
+                      label="Service Area"
+                      value={form.serviceArea}
+                      onChange={(e) =>
+                        handleFieldChange("serviceArea", e.target.value)
+                      }
+                    />
+                    <Checkbox
+                      label="Available for volunteer pickup runs"
+                      checked={form.isAvailable}
+                      onChange={(e) =>
+                        handleFieldChange("isAvailable", e.target.checked)
+                      }
+                    />
+                  </>
+                )}
+
+                {user.role !== "ADMIN" && (
+                  <Input
+                    label="Address"
+                    value={form.address}
+                    onChange={(e) =>
+                      handleFieldChange("address", e.target.value)
+                    }
+                  />
+                )}
+
+                <div className="row-between" style={{ paddingTop: "0.5rem" }}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDeactivateModalOpen(true)}
+                  >
+                    Deactivate Account
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    disabled={isSaving}
+                  >
+                    {isSaving ? "Saving..." : "Save Profile Changes"}
+                  </Button>
+                </div>
+              </form>
+            )}
           </Card>
 
           <Card className="stack-md">
@@ -164,11 +372,14 @@ export default function SettingsPage() {
               <div>
                 <h2 style={{ fontSize: "1.25rem" }}>Notification Preferences</h2>
                 <p className="text-sm text-secondary">
-                  Control how surplus match and expiry notifications will route.
+                  Notification channels will connect in the Socket.IO real-time
+                  phase.
                 </p>
               </div>
-              <Badge variant="neutral">Local State Only</Badge>
+              <Badge variant="neutral">Local UI Only</Badge>
             </div>
+
+            <MockNotice message="Notification toggle switches below remain local UI previews until Notification settings endpoints are wired." />
 
             <div>
               <Switch
@@ -187,25 +398,39 @@ export default function SettingsPage() {
                   setPrefs((p) => ({ ...p, urgentExpiryAlerts: checked }))
                 }
               />
-              <Switch
-                label="Volunteer Dispatch & Arrival Updates"
-                description="Real-time pickup status transitions (Socket.IO planned)."
-                checked={prefs.volunteerArrivalUpdates}
-                onChange={(checked) =>
-                  setPrefs((p) => ({ ...p, volunteerArrivalUpdates: checked }))
-                }
-              />
-              <Switch
-                label="Weekly Impact Digest"
-                description="Summary of portions rescued and handoff timelines."
-                checked={prefs.weeklyImpactDigest}
-                onChange={(checked) =>
-                  setPrefs((p) => ({ ...p, weeklyImpactDigest: checked }))
-                }
-              />
             </div>
           </Card>
         </div>
+
+        <Modal
+          isOpen={deactivateModalOpen}
+          onClose={() => setDeactivateModalOpen(false)}
+          title="Deactivate Account"
+          subtitle="Deactivating sets accountStatus to INACTIVE and logs out your current session."
+          footer={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => setDeactivateModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="terracotta"
+                disabled={isDeactivating}
+                onClick={handleConfirmDeactivate}
+              >
+                {isDeactivating ? "Deactivating..." : "Confirm Deactivation"}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-secondary">
+            Once deactivated, sign-in and protected endpoints will return{" "}
+            <code>403 ACCOUNT_INACTIVE</code> until an administrator reactivates
+            the account.
+          </p>
+        </Modal>
       </PageContainer>
     </PublicLayout>
   );

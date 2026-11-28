@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Button from "./components/ui/Button.jsx";
 import { Card } from "./components/ui/Card.jsx";
 import { PageContainer } from "./components/ui/PageContainer.jsx";
+import { AuthProvider } from "./context/AuthContext.jsx";
 import { ThemeProvider } from "./context/ThemeContext.jsx";
 import PublicLayout from "./layouts/PublicLayout.jsx";
 import AdminDashboardPage from "./pages/AdminDashboardPage.jsx";
@@ -22,7 +23,7 @@ function NotFoundPage() {
         <Card className="stack-md" style={{ textAlign: "center", padding: "3rem 1.5rem" }}>
           <h1>Page not found</h1>
           <p className="text-secondary">
-            The route you requested does not exist in this frontend preview.
+            The route you requested does not exist in this application.
           </p>
           <div style={{ display: "flex", justifyContent: "center" }}>
             <Button variant="primary" to="/">
@@ -38,24 +39,26 @@ function NotFoundPage() {
 export default function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/signup" element={<SignupPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/donations" element={<DonationListingPage />} />
-          <Route path="/donations/:id" element={<DonationDetailsPage />} />
-          <Route path="/dashboard/donor" element={<DonorDashboardPage />} />
-          <Route path="/dashboard/ngo" element={<NGODashboardPage />} />
-          <Route
-            path="/dashboard/volunteer"
-            element={<VolunteerDashboardPage />}
-          />
-          <Route path="/dashboard/admin" element={<AdminDashboardPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/donations" element={<DonationListingPage />} />
+            <Route path="/donations/:id" element={<DonationDetailsPage />} />
+            <Route path="/dashboard/donor" element={<DonorDashboardPage />} />
+            <Route path="/dashboard/ngo" element={<NGODashboardPage />} />
+            <Route
+              path="/dashboard/volunteer"
+              element={<VolunteerDashboardPage />}
+            />
+            <Route path="/dashboard/admin" element={<AdminDashboardPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

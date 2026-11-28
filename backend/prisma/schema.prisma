@@ -14,6 +14,12 @@ enum UserRole {
   ADMIN
 }
 
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
 enum VerificationStatus {
   PENDING
   VERIFIED
@@ -72,33 +78,50 @@ enum NotificationType {
 }
 
 model User {
-  id           String    @id @default(uuid())
-  fullName     String
-  email        String    @unique
-  passwordHash String
-  phone        String?
-  role         UserRole  @default(DONOR)
-  isActive     Boolean   @default(true)
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id            String        @id @default(uuid())
+  fullName      String
+  email         String        @unique
+  passwordHash  String
+  phone         String?
+  role          UserRole      @default(DONOR)
+  accountStatus AccountStatus @default(ACTIVE)
+  isActive      Boolean       @default(true)
+  tokenVersion  Int           @default(0)
+  lastLoginAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
   donorProfile     DonorProfile?
   ngoProfile       NGOProfile?
   volunteerProfile VolunteerProfile?
   notifications    Notification[]
+  revokedTokens    RevokedToken[]
 
   @@index([role])
+  @@index([accountStatus])
+}
+
+model RevokedToken {
+  id        String   @id @default(uuid())
+  jti       String   @unique
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model DonorProfile {
   id               String   @id @default(uuid())
   userId           String   @unique
   organizationName String
-  donorType        String
+  donorType        String   @default("Food Donor")
   address          String
-  neighborhood     String
-  city             String
+  neighborhood     String?
+  city             String?
   latitude         Float?
   longitude        Float?
   fssaiOrLicenseId String?
@@ -113,14 +136,16 @@ model NGOProfile {
   id                 String             @id @default(uuid())
   userId             String             @unique
   organizationName   String
-  registrationNumber String             @unique
+  contactPerson      String
+  registrationNumber String?            @unique
   verificationStatus VerificationStatus @default(PENDING)
   verifiedAt         DateTime?
-  dailyMealCapacity  Int
+  dailyMealCapacity  Int?
   hasColdStorage     Boolean            @default(false)
   address            String
-  neighborhood       String
-  city               String
+  serviceArea        String
+  neighborhood       String?
+  city               String?
   latitude           Float?
   longitude          Float?
   createdAt          DateTime           @default(now())
@@ -135,9 +160,11 @@ model NGOProfile {
 model VolunteerProfile {
   id                  String   @id @default(uuid())
   userId              String   @unique
-  vehicleType         String
-  serviceNeighborhood String
-  city                String
+  vehicleType         String?
+  address             String?
+  serviceArea         String
+  serviceNeighborhood String?
+  city                String?
   isAvailable         Boolean  @default(true)
   currentLatitude     Float?
   currentLongitude    Float?

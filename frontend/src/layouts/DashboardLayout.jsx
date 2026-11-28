@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import ThemeToggle from "../components/navigation/ThemeToggle.jsx";
 import { Badge, MockNotice } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -9,6 +9,7 @@ import {
   LeafMarkIcon,
   MenuIcon,
 } from "../components/ui/Icons.jsx";
+import { getDashboardPathForRole, useAuth } from "../context/AuthContext.jsx";
 
 const ROLE_VIEWS = [
   { key: "donor", label: "Donor", to: "/dashboard/donor" },
@@ -26,8 +27,23 @@ export default function DashboardLayout({
   actions = null,
   children,
 }) {
+  const { user, isAuthenticated, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const expectedRole = role.toUpperCase();
+  const isMatchingRole =
+    isAuthenticated &&
+    (user?.role === expectedRole || user?.role === "ADMIN");
+
+  const displayName = isMatchingRole ? user.fullName : userName;
+  const displayOrg = isMatchingRole
+    ? user.donorProfile?.organizationName ||
+      user.ngoProfile?.organizationName ||
+      user.volunteerProfile?.serviceArea ||
+      user.email
+    : organization;
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -41,6 +57,11 @@ export default function DashboardLayout({
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
   }, [sidebarOpen]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login");
+  };
 
   return (
     <div className="dashboard-shell">
@@ -96,12 +117,42 @@ export default function DashboardLayout({
           >
             <div className="row-between" style={{ marginBottom: "0.35rem" }}>
               <Badge variant="mint">{roleLabel}</Badge>
-              <Badge variant="neutral">Mock User</Badge>
+              {isMatchingRole ? (
+                <Badge variant="forest">Authenticated</Badge>
+              ) : (
+                <Badge variant="neutral">Preview User</Badge>
+              )}
             </div>
             <p className="text-sm" style={{ fontWeight: 700 }}>
-              {userName}
+              {displayName}
             </p>
-            <p className="text-xs text-muted">{organization}</p>
+            <p className="text-xs text-muted">{displayOrg}</p>
+            {isMatchingRole && user.ngoProfile && (
+              <div style={{ marginTop: "0.45rem" }}>
+                <Badge
+                  variant={
+                    user.ngoProfile.verificationStatus === "VERIFIED"
+                      ? "mint"
+                      : "terracotta"
+                  }
+                >
+                  NGO: {user.ngoProfile.verificationStatus}
+                </Badge>
+              </div>
+            )}
+            {isMatchingRole && user.volunteerProfile && (
+              <div style={{ marginTop: "0.45rem" }}>
+                <Badge
+                  variant={
+                    user.volunteerProfile.isAvailable ? "mint" : "neutral"
+                  }
+                >
+                  {user.volunteerProfile.isAvailable
+                    ? "Available for Runs"
+                    : "Unavailable"}
+                </Badge>
+              </div>
+            )}
           </div>
 
           {navItems.length > 0 && (
@@ -128,7 +179,7 @@ export default function DashboardLayout({
           )}
 
           <div className="stack-sm">
-            <span className="mobile-drawer__label">Switch Role Preview</span>
+            <span className="mobile-drawer__label">Role Workspaces</span>
             <nav className="sidebar-nav" aria-label="Switch dashboard role">
               {ROLE_VIEWS.map((view) => (
                 <NavLink
@@ -192,6 +243,15 @@ export default function DashboardLayout({
             <Button variant="ghost" size="sm" to="/settings">
               Settings
             </Button>
+            {isAuthenticated ? (
+              <Button variant="outline" size="sm" onClick={handleLogout}>
+                Log Out
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" to="/login">
+                Log In
+              </Button>
+            )}
             <ThemeToggle />
           </div>
         </header>
@@ -211,9 +271,39 @@ export default function DashboardLayout({
             </div>
           </div>
 
+          {isAuthenticated && !isMatchingRole && (
+            <div className="alert-banner alert-banner--terracotta" role="status">
+              <div className="row-between">
+                <strong className="text-sm">
+                  Role Restriction Notice (Signed in as {user.role})
+                </strong>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  to={getDashboardPathForRole(user.role)}
+                >
+                  Go to My {user.role} Dashboard
+                </Button>
+              </div>
+              <p className="text-sm text-secondary">
+                Protected backend APIs for this workspace require{" "}
+                <strong>{expectedRole}</strong> or <strong>ADMIN</strong>{" "}
+                authorization. Sample UI layout shown below.
+              </p>
+            </div>
+          )}
+
           <MockNotice
-            label={`${roleLabel} Mock Preview`}
-            message="All counts, listings, and schedules below use static sample data. Actions open local UI previews only until backend APIs are integrated."
+            label={
+              isMatchingRole
+                ? `Signed in as ${user.email} (${user.role})`
+                : `${roleLabel} UI Layout Preview`
+            }
+            message={
+              isMatchingRole
+                ? "Your authentication session is active via HttpOnly cookie. Donation listings and metrics shown below remain sample UI data until the donations API phase."
+                : "Sign in to connect an authenticated session. Sample counts and tables below are static mock previews."
+            }
           />
           {children}
         </main>
