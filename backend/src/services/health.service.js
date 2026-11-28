@@ -1,14 +1,25 @@
+import { checkDatabaseHealth } from "../config/database.js";
 import env from "../config/env.js";
 
 /**
- * Gather basic runtime health metrics for the Express API server.
+ * Gather runtime and PostgreSQL connectivity status for the health endpoint.
  */
-export function getHealthStatus() {
-  return {
+export async function getHealthStatus({ includeDetails = true } = {}) {
+  const database = await checkDatabaseHealth();
+  const isHealthy = database.status === "connected";
+
+  const payload = {
     service: "surplus-food-donation-api",
-    status: "ok",
-    environment: env.nodeEnv,
-    uptimeSeconds: Math.floor(process.uptime()),
+    apiVersion: "v1",
+    status: isHealthy ? "ok" : "degraded",
+    database,
     timestamp: new Date().toISOString(),
   };
+
+  if (includeDetails) {
+    payload.environment = env.nodeEnv;
+    payload.uptimeSeconds = Math.floor(process.uptime());
+  }
+
+  return { isHealthy, payload };
 }

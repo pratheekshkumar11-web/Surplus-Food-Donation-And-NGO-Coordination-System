@@ -1,25 +1,35 @@
 import http from "node:http";
 import app from "./app.js";
+import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import env from "./config/env.js";
+import { logger } from "./utils/logger.js";
 
-// Create an HTTP server explicitly so Socket.IO can attach to it in a later phase.
 const server = http.createServer(app);
 
-server.listen(env.port, () => {
-  console.log(
-    `[Backend] Server running in ${env.nodeEnv} mode at http://localhost:${env.port}`
-  );
-  console.log(
-    `[Backend] Health check endpoint: http://localhost:${env.port}/api/health`
-  );
-});
+async function startServer() {
+  // Attempt initial DB connection; if offline, server starts in degraded mode
+  // so /api/v1/health can report 503 gracefully instead of crashing.
+  await connectDatabase();
 
-function shutdown(signal) {
-  console.log(`[Backend] Received ${signal}. Closing server...`);
-  server.close(() => {
+  server.listen(env.port, () => {
+    logger.info(
+      `Server running in ${env.nodeEnv} mode at http://localhost:${env.port}`
+    );
+    logger.info(
+      `Health check endpoint: http://localhost:${env.port}/api/v1/health`
+    );
+  });
+}
+
+async function shutdown(signal) {
+  logger.info(`Received ${signal}. Closing HTTP server and database pool...`);
+  server.close(async () => {
+    await disconnectDatabase();
     process.exit(0);
   });
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+startServer();

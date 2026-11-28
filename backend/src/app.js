@@ -2,34 +2,42 @@ import cors from "cors";
 import express from "express";
 import env from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
+import { requestLogger } from "./middleware/logger.middleware.js";
 import apiRoutes from "./routes/index.js";
+import { sendSuccess } from "./utils/apiResponse.js";
 
 const app = express();
 
-// Allow requests from the React frontend origin.
+// Attach request IDs and log all incoming requests and durations.
+app.use(requestLogger);
+
+// Enable Cross-Origin Resource Sharing for the Vite frontend.
 app.use(
   cors({
     origin: env.clientOrigin,
   })
 );
 
-// Parse JSON and form-encoded request payloads.
-app.use(express.json());
+// Parse incoming JSON and form-encoded request bodies.
+app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-// Root API status response.
+// Root endpoint announcing the current API version and health endpoint.
 app.get("/", (_req, res) => {
-  res.status(200).json({
-    success: true,
+  return sendSuccess(res, {
+    statusCode: 200,
     message: "Surplus Food Donation & NGO Coordination System API",
-    healthCheck: "/api/health",
+    data: {
+      apiVersion: "v1",
+      healthCheck: "/api/v1/health",
+    },
   });
 });
 
-// Mount API routes under /api.
+// Mount API routes (/api/v1/* and legacy /api/health).
 app.use("/api", apiRoutes);
 
-// 404 and centralized error handling.
+// Centralized 404 and error handling.
 app.use(notFoundHandler);
 app.use(errorHandler);
 

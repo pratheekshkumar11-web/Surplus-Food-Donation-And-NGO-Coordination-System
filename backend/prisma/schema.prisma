@@ -1,0 +1,241 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  DONOR
+  NGO
+  VOLUNTEER
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum FoodCategory {
+  COOKED_MEALS
+  BAKERY_PRODUCE
+  PACKAGED_STAPLES
+  DAIRY_BEVERAGES
+  OTHER
+}
+
+enum StorageType {
+  HOT_INSULATED
+  REFRIGERATED
+  FROZEN
+  AMBIENT
+}
+
+enum DonationStatus {
+  AVAILABLE
+  CLAIMED
+  IN_TRANSIT
+  DELIVERED
+  EXPIRED
+  CANCELLED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  EN_ROUTE_PICKUP
+  PICKED_UP
+  EN_ROUTE_DROPOFF
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationType {
+  DONATION_MATCH
+  REQUEST_UPDATE
+  DELIVERY_STATUS
+  VERIFICATION_UPDATE
+  EXPIRY_ALERT
+  SYSTEM
+}
+
+model User {
+  id           String    @id @default(uuid())
+  fullName     String
+  email        String    @unique
+  passwordHash String
+  phone        String?
+  role         UserRole  @default(DONOR)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  donorProfile     DonorProfile?
+  ngoProfile       NGOProfile?
+  volunteerProfile VolunteerProfile?
+  notifications    Notification[]
+
+  @@index([role])
+}
+
+model DonorProfile {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  organizationName String
+  donorType        String
+  address          String
+  neighborhood     String
+  city             String
+  latitude         Float?
+  longitude        Float?
+  fssaiOrLicenseId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  donations Donation[]
+}
+
+model NGOProfile {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  organizationName   String
+  registrationNumber String             @unique
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  dailyMealCapacity  Int
+  hasColdStorage     Boolean            @default(false)
+  address            String
+  neighborhood       String
+  city               String
+  latitude           Float?
+  longitude          Float?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  donationRequests DonationRequest[]
+
+  @@index([verificationStatus])
+}
+
+model VolunteerProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  vehicleType         String
+  serviceNeighborhood String
+  city                String
+  isAvailable         Boolean  @default(true)
+  currentLatitude     Float?
+  currentLongitude    Float?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries Delivery[]
+
+  @@index([isAvailable])
+}
+
+model Donation {
+  id                 String         @id @default(uuid())
+  donorProfileId     String
+  title              String
+  description        String?
+  category           FoodCategory
+  portions           Int
+  weightKg           Float
+  storageType        StorageType
+  dietaryTags        String[]
+  allergens          String?
+  packagingNotes     String?
+  pickupInstructions String?
+  pickupAddress      String
+  neighborhood       String
+  latitude           Float?
+  longitude          Float?
+  pickupWindowStart  DateTime
+  pickupWindowEnd    DateTime
+  expiresAt          DateTime
+  imageUrl           String?
+  status             DonationStatus @default(AVAILABLE)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  donorProfile DonorProfile      @relation(fields: [donorProfileId], references: [id], onDelete: Cascade)
+  requests     DonationRequest[]
+  delivery     Delivery?
+
+  @@index([status, expiresAt])
+  @@index([donorProfileId])
+}
+
+model DonationRequest {
+  id                String        @id @default(uuid())
+  donationId        String
+  ngoProfileId      String
+  requestedPortions Int
+  notes             String?
+  status            RequestStatus @default(PENDING)
+  respondedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  donation   Donation   @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  ngoProfile NGOProfile @relation(fields: [ngoProfileId], references: [id], onDelete: Cascade)
+  delivery   Delivery?
+
+  @@unique([donationId, ngoProfileId])
+  @@index([status])
+}
+
+model Delivery {
+  id                   String         @id @default(uuid())
+  donationId           String         @unique
+  donationRequestId    String         @unique
+  volunteerProfileId   String?
+  status               DeliveryStatus @default(ASSIGNED)
+  pickupChecklistNotes String?
+  pickedUpAt           DateTime?
+  deliveredAt          DateTime?
+  estimatedDistanceKm  Float?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  donation         Donation          @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  donationRequest  DonationRequest   @relation(fields: [donationRequestId], references: [id], onDelete: Cascade)
+  volunteerProfile VolunteerProfile? @relation(fields: [volunteerProfileId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([volunteerProfileId])
+}
+
+model Notification {
+  id            String           @id @default(uuid())
+  userId        String
+  type          NotificationType @default(SYSTEM)
+  title         String
+  message       String
+  referenceType String?
+  referenceId   String?
+  isRead        Boolean          @default(false)
+  readAt        DateTime?
+  createdAt     DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
