@@ -25,6 +25,7 @@ export default function DashboardLayout({
   organization,
   navItems = [],
   actions = null,
+  isLiveData = false,
   children,
 }) {
   const { user, isAuthenticated, logout } = useAuth();
@@ -300,9 +301,11 @@ export default function DashboardLayout({
                 : `${roleLabel} UI Layout Preview`
             }
             message={
-              isMatchingRole
-                ? "Your authentication session is active via HttpOnly cookie. Donation listings and metrics shown below remain sample UI data until the donations API phase."
-                : "Sign in to connect an authenticated session. Sample counts and tables below are static mock previews."
+              isMatchingRole && isLiveData
+                ? "Your authentication session is active via HttpOnly cookie and connected to live PostgreSQL donation endpoints."
+                : isMatchingRole
+                  ? "Your authentication session is active via HttpOnly cookie. Data tables in this workspace remain static preview fixtures for upcoming volunteer/admin coordination phases."
+                  : "Sign in with this role to interact with live PostgreSQL workflows."
             }
           />
           {children}

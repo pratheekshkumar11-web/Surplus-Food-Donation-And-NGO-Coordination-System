@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import MapPlaceholder from "../components/donations/MapPlaceholder.jsx";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import {
@@ -10,47 +10,172 @@ import {
   MapPinIcon,
   PackageIcon,
 } from "../components/ui/Icons.jsx";
-import Modal from "../components/ui/Modal.jsx";
+import { Input, Textarea } from "../components/ui/Input.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
-import { MOCK_DONATIONS } from "../data/mockData.js";
+import { useAuth } from "../context/AuthContext.jsx";
 import PublicLayout from "../layouts/PublicLayout.jsx";
-
-function getBadgeVariant(status) {
-  if (status === "urgent") return "terracotta";
-  if (status === "claimed") return "sage";
-  return "mint";
-}
+import {
+  fetchDonationById,
+  requestDonation,
+  resolveAssetUrl,
+  respondToDonationRequest,
+} from "../services/api.js";
+import {
+  CATEGORY_LABELS,
+  DONATION_STATUS_META,
+  REQUEST_STATUS_META,
+  SAFETY_CHECKLIST_LABELS,
+  STORAGE_LABELS,
+  formatDateTime,
+} from "../utils/donationFormatters.js";
 
 export default function DonationDetailsPage() {
   const { id } = useParams();
-  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const { user, isAuthenticated } = useAuth();
 
-  const donation = MOCK_DONATIONS.find((item) => item.id === id);
+  const [donation, setDonation] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  if (!donation) {
+  const [reqQuantity, setReqQuantity] = useState("");
+  const [reqNotes, setReqNotes] = useState("");
+  const [reqError, setReqError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyRequestId, setBusyRequestId] = useState("");
+
+  const loadDetails = useCallback(
+    async (signal) => {
+      setIsLoading(true);
+      setError("");
+      try {
+        const res = await fetchDonationById(id, signal);
+        const loaded = res?.data?.donation || null;
+        setDonation(loaded);
+        if (loaded) {
+          setReqQuantity(String(loaded.quantity));
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setError(err.message || "Unable to load donation details.");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [id]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadDetails(controller.signal);
+    return () => controller.abort();
+  }, [loadDetails]);
+
+  const handleRequestSubmit = async (event) => {
+    event.preventDefault();
+    if (!donation) return;
+
+    const qty = Number(reqQuantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setReqError("Requested quantity must be greater than 0.");
+      return;
+    }
+    if (qty > donation.quantity) {
+      setReqError(
+        `Cannot exceed available quantity (${donation.quantity} ${donation.quantityUnit}).`
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    setReqError("");
+    try {
+      await requestDonation(donation.id, {
+        requestedQuantity: qty,
+        notes: reqNotes.trim() || undefined,
+      });
+      await loadDetails();
+    } catch (err) {
+      setReqError(err.message || "Unable to submit request.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDonorDecision = async (requestId, action) => {
+    if (!donation) return;
+    setBusyRequestId(requestId);
+    setReqError("");
+    try {
+      const res = await respondToDonationRequest(donation.id, requestId, action);
+      setDonation(res.data.donation);
+    } catch (err) {
+      setReqError(err.message || "Unable to record request decision.");
+      loadDetails();
+    } finally {
+      setBusyRequestId("");
+    }
+  };
+
+  if (isLoading) {
     return (
       <PublicLayout>
         <PageContainer size="md">
-          <Card className="stack-md" style={{ textAlign: "center", padding: "3rem 1.5rem" }}>
-            <Badge variant="neutral" style={{ alignSelf: "center" }}>
-              Sample Record Not Found
-            </Badge>
-            <h1>Donation listing not found</h1>
+          <Card className="stack-sm" style={{ padding: "3rem", textAlign: "center" }}>
+            <h1 style={{ fontSize: "1.4rem" }}>Loading Donation Details</h1>
             <p className="text-secondary">
-              The sample donation ID <code>{id}</code> does not exist in the
-              Phase 2 mock dataset.
+              Fetching batch specifications and safety checklist...
             </p>
-            <div style={{ display: "flex", justifyContent: "center" }}>
+          </Card>
+        </PageContainer>
+      </PublicLayout>
+    );
+  }
+
+  if (error || !donation) {
+    return (
+      <PublicLayout>
+        <PageContainer size="md">
+          <Card
+            className="stack-md"
+            style={{ textAlign: "center", padding: "3rem 1.5rem" }}
+          >
+            <h1>Donation listing unavailable</h1>
+            <p className="text-secondary">
+              {error || `Donation ${id} could not be found.`}
+            </p>
+            <div className="row-wrap" style={{ justifyContent: "center" }}>
               <Button variant="primary" to="/donations">
                 <ArrowLeftIcon size={16} />
                 Back to Donation Listings
               </Button>
+              {error && (
+                <Button
+                  variant="outline"
+                  onClick={() => loadDetails()}
+                >
+                  Retry
+                </Button>
+              )}
             </div>
           </Card>
         </PageContainer>
       </PublicLayout>
     );
   }
+
+  const statusMeta = DONATION_STATUS_META[donation.status] || {
+    label: donation.status,
+    variant: "neutral",
+  };
+  const imageSrc = resolveAssetUrl(donation.imageUrl);
+  const isOpen =
+    donation.status === "AVAILABLE" || donation.status === "REQUESTED";
+  const isOwningDonor =
+    isAuthenticated &&
+    user?.role === "DONOR" &&
+    user?.donorProfile?.id === donation.donorProfileId;
+  const isNgo = isAuthenticated && user?.role === "NGO";
 
   return (
     <PublicLayout>
@@ -63,56 +188,147 @@ export default function DonationDetailsPage() {
         </div>
 
         <PageHeader
-          eyebrow={`${donation.category} • Batch ${donation.id.toUpperCase()}`}
+          eyebrow={`${CATEGORY_LABELS[donation.category] || donation.category} • ID ${donation.id}`}
           title={donation.title}
-          subtitle={`Offered by ${donation.donorName} (${donation.donorType})`}
-          mockNotice="Displaying sample batch specifications and mock address data."
+          subtitle={`Donor: ${
+            donation.donorProfile?.organizationName || "Verified Donor"
+          } (Donor ID: ${donation.donorProfileId})`}
           actions={
-            <Badge variant={getBadgeVariant(donation.status)}>
-              {donation.statusLabel}
-            </Badge>
+            <div className="row-wrap">
+              <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+              {donation.urgencyLevel === "URGENT" && isOpen && (
+                <Badge variant="terracotta">Expiring Soon</Badge>
+              )}
+            </div>
           }
         />
 
         <div className="grid-asymmetric">
           <div className="stack-md">
+            {imageSrc && (
+              <Card padded={false}>
+                <img
+                  src={imageSrc}
+                  alt={`Food packaging reference for ${donation.title}`}
+                  style={{
+                    width: "100%",
+                    maxHeight: "320px",
+                    objectFit: "cover",
+                    display: "block",
+                    borderTopLeftRadius: "var(--radius-lg)",
+                    borderTopRightRadius: "var(--radius-lg)",
+                  }}
+                />
+                <div
+                  style={{
+                    padding: "0.75rem 1.25rem",
+                    borderTop: "1px solid var(--border-subtle)",
+                    backgroundColor: "var(--bg-surface-subtle)",
+                  }}
+                >
+                  <p className="text-xs text-muted">
+                    {donation.safetyDisclaimer}
+                  </p>
+                </div>
+              </Card>
+            )}
+
             <Card className="stack-md">
               <h2 style={{ fontSize: "1.25rem" }}>Batch Specifications</h2>
 
+              {donation.description && (
+                <p className="text-sm text-secondary">{donation.description}</p>
+              )}
+
               <div className="grid-2">
                 <div className="stack-sm">
-                  <span className="text-xs text-muted">Quantity &amp; Weight</span>
+                  <span className="text-xs text-muted">Quantity</span>
                   <div className="row-wrap text-sm">
                     <PackageIcon size={16} />
                     <strong>
-                      {donation.portions} portions ({donation.weightKg} kg)
+                      {donation.quantity} {donation.quantityUnit}
                     </strong>
                   </div>
                 </div>
 
                 <div className="stack-sm">
-                  <span className="text-xs text-muted">Pickup Window</span>
+                  <span className="text-xs text-muted">
+                    Expiry / Safe-Consumption Deadline
+                  </span>
                   <div className="row-wrap text-sm">
                     <ClockIcon size={16} />
-                    <strong>
-                      {donation.pickupWindow} (~{donation.expiresInHours}h safe window)
-                    </strong>
+                    <strong>{formatDateTime(donation.expiresAt)}</strong>
                   </div>
                 </div>
 
                 <div className="stack-sm">
-                  <span className="text-xs text-muted">Prepared At</span>
+                  <span className="text-xs text-muted">
+                    Prepared / Available At
+                  </span>
                   <p className="text-sm" style={{ fontWeight: 600 }}>
-                    {donation.preparedAt}
+                    {formatDateTime(donation.preparedAt)}
                   </p>
                 </div>
 
                 <div className="stack-sm">
-                  <span className="text-xs text-muted">Storage Condition</span>
+                  <span className="text-xs text-muted">Storage Requirements</span>
                   <p className="text-sm" style={{ fontWeight: 600 }}>
-                    {donation.storageType}
+                    {STORAGE_LABELS[donation.storageType] || donation.storageType}
                   </p>
                 </div>
+              </div>
+
+              {Array.isArray(donation.dietaryTags) &&
+                donation.dietaryTags.length > 0 && (
+                  <div
+                    className="stack-sm"
+                    style={{
+                      paddingTop: "1rem",
+                      borderTop: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <span className="text-xs text-muted">Dietary Tags</span>
+                    <div className="row-wrap">
+                      {donation.dietaryTags.map((tag) => (
+                        <Badge key={tag} variant="mint">
+                          {tag}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+            </Card>
+
+            <Card className="stack-md">
+              <h2 style={{ fontSize: "1.25rem" }}>
+                Packaging, Allergens &amp; Food Safety Checklist
+              </h2>
+
+              <div className="stack-sm text-sm">
+                <div>
+                  <span className="text-xs text-muted">Packaging Information</span>
+                  <p style={{ fontWeight: 600 }}>
+                    {donation.packagingNotes || "Not specified"}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted">
+                    Allergen Information (If Known)
+                  </span>
+                  <p style={{ fontWeight: 600 }}>
+                    {donation.allergens || "None declared / Unknown"}
+                  </p>
+                </div>
+                {donation.pickupInstructions && (
+                  <div>
+                    <span className="text-xs text-muted">
+                      Pickup Instructions
+                    </span>
+                    <p className="text-secondary">
+                      {donation.pickupInstructions}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div
@@ -122,115 +338,216 @@ export default function DonationDetailsPage() {
                   borderTop: "1px solid var(--border-subtle)",
                 }}
               >
-                <span className="text-xs text-muted">Dietary Compatibility</span>
-                <div className="row-wrap">
-                  {donation.dietaryTags.map((tag) => (
-                    <Badge key={tag} variant="mint">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
+                <span className="text-xs text-muted">
+                  Donor Safety Attestations
+                </span>
+                {SAFETY_CHECKLIST_LABELS.map((item) => {
+                  const checked = Boolean(donation.safetyChecklist?.[item.key]);
+                  return (
+                    <div key={item.key} className="row-between text-sm">
+                      <span>{item.label}</span>
+                      <Badge variant={checked ? "mint" : "neutral"}>
+                        {checked ? "Confirmed" : "Not Confirmed"}
+                      </Badge>
+                    </div>
+                  );
+                })}
+                <p className="text-xs text-muted" style={{ marginTop: "0.25rem" }}>
+                  {donation.safetyDisclaimer}
+                </p>
               </div>
             </Card>
 
-            <Card className="stack-md">
-              <h2 style={{ fontSize: "1.25rem" }}>
-                Safety, Packaging &amp; Pickup Instructions
-              </h2>
+            {isOwningDonor && Array.isArray(donation.requests) && (
+              <Card className="stack-md">
+                <h2 style={{ fontSize: "1.2rem" }}>
+                  Incoming NGO Requests ({donation.requests.length})
+                </h2>
 
-              <div className="stack-sm text-sm">
-                <div>
-                  <span className="text-xs text-muted">Packaging Format</span>
-                  <p style={{ fontWeight: 600 }}>{donation.packaging}</p>
-                </div>
-                <div>
-                  <span className="text-xs text-muted">Declared Allergens</span>
-                  <p style={{ fontWeight: 600 }}>{donation.allergens}</p>
-                </div>
-                <div>
-                  <span className="text-xs text-muted">Site Access Instructions</span>
-                  <p className="text-secondary">{donation.instructions}</p>
-                </div>
-              </div>
-            </Card>
+                {reqError && (
+                  <div
+                    className="alert-banner alert-banner--terracotta"
+                    role="alert"
+                  >
+                    <p className="text-sm text-secondary">{reqError}</p>
+                  </div>
+                )}
+
+                {donation.requests.length === 0 ? (
+                  <p className="text-sm text-secondary">
+                    No NGO requests have been submitted for this batch yet.
+                  </p>
+                ) : (
+                  <div className="stack-sm">
+                    {donation.requests.map((req) => {
+                      const rMeta = REQUEST_STATUS_META[req.status] || {
+                        label: req.status,
+                        variant: "neutral",
+                      };
+                      const canAct = req.status === "PENDING" && isOpen;
+                      return (
+                        <Card key={req.id} variant="subtle" className="stack-sm">
+                          <div className="row-between">
+                            <strong>
+                              {req.ngoProfile?.organizationName || "NGO"}
+                            </strong>
+                            <Badge variant={rMeta.variant}>{rMeta.label}</Badge>
+                          </div>
+                          <p className="text-sm text-secondary">
+                            Requested: {req.requestedQuantity}{" "}
+                            {donation.quantityUnit} &middot;{" "}
+                            {req.ngoProfile?.serviceArea}
+                          </p>
+                          {req.notes && (
+                            <p className="text-xs text-muted">Note: {req.notes}</p>
+                          )}
+                          {canAct && (
+                            <div className="row-wrap">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={busyRequestId === req.id}
+                                onClick={() =>
+                                  handleDonorDecision(req.id, "ACCEPT")
+                                }
+                              >
+                                Accept Request
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyRequestId === req.id}
+                                onClick={() =>
+                                  handleDonorDecision(req.id, "REJECT")
+                                }
+                              >
+                                Reject
+                              </Button>
+                            </div>
+                          )}
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            )}
           </div>
 
           <aside className="stack-md">
             <Card variant="elevated" className="stack-md">
-              <h2 style={{ fontSize: "1.2rem" }}>Coordination Actions</h2>
+              <h2 style={{ fontSize: "1.2rem" }}>Pickup &amp; Request Action</h2>
 
               <div className="stack-sm text-sm">
                 <div className="row-wrap">
                   <MapPinIcon size={16} />
-                  <span>
-                    {donation.neighborhood} ({donation.distanceKm} km away)
-                  </span>
+                  <span>{donation.pickupAddress}</span>
                 </div>
-                <p className="text-xs text-muted">{donation.address}</p>
+                {donation.neighborhood && (
+                  <p className="text-xs text-muted">{donation.neighborhood}</p>
+                )}
               </div>
 
-              <div className="stack-sm">
-                <Button
-                  variant="primary"
-                  size="md"
-                  fullWidth
-                  onClick={() => setClaimModalOpen(true)}
-                >
-                  Preview Claim Workflow
+              {isNgo ? (
+                donation.myRequest ? (
+                  <div className="alert-banner">
+                    <div className="row-between">
+                      <strong className="text-sm">Your NGO Request</strong>
+                      <Badge
+                        variant={
+                          REQUEST_STATUS_META[donation.myRequest.status]
+                            ?.variant || "neutral"
+                        }
+                      >
+                        {REQUEST_STATUS_META[donation.myRequest.status]
+                          ?.label || donation.myRequest.status}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-secondary">
+                      Requested {donation.myRequest.requestedQuantity}{" "}
+                      {donation.quantityUnit} on{" "}
+                      {formatDateTime(donation.myRequest.createdAt)}.
+                    </p>
+                  </div>
+                ) : isOpen ? (
+                  <form
+                    onSubmit={handleRequestSubmit}
+                    noValidate
+                    className="form-stack"
+                  >
+                    {reqError && (
+                      <div
+                        className="alert-banner alert-banner--terracotta"
+                        role="alert"
+                      >
+                        <p className="text-sm text-secondary">{reqError}</p>
+                      </div>
+                    )}
+                    <Input
+                      label={`Requested Quantity (${donation.quantityUnit})`}
+                      type="number"
+                      step="any"
+                      min="0.1"
+                      max={donation.quantity}
+                      required
+                      value={reqQuantity}
+                      onChange={(e) => setReqQuantity(e.target.value)}
+                    />
+                    <Textarea
+                      label="Notes for Donor (Optional)"
+                      rows={2}
+                      placeholder="Arrival window or transport notes"
+                      value={reqNotes}
+                      onChange={(e) => setReqNotes(e.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      fullWidth
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? "Submitting Request..." : "Request Donation"}
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="text-sm text-secondary">
+                    This donation is currently <strong>{donation.status}</strong>{" "}
+                    and no longer accepts NGO requests.
+                  </p>
+                )
+              ) : isOwningDonor ? (
+                <Button variant="primary" fullWidth to="/dashboard/donor">
+                  Manage in Donor Dashboard
                 </Button>
-                <Button
-                  variant="outline"
-                  size="md"
-                  fullWidth
-                  to="/dashboard/ngo"
-                >
-                  Open NGO Dashboard
-                </Button>
-              </div>
+              ) : !isAuthenticated ? (
+                <div className="stack-sm">
+                  <p className="text-sm text-secondary">
+                    Sign in with an <strong>NGO</strong> account to request this
+                    donation batch.
+                  </p>
+                  <Button variant="primary" fullWidth to="/login">
+                    Sign In to Request
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-secondary">
+                  Requesting donations is restricted to <strong>NGO</strong>{" "}
+                  accounts.
+                </p>
+              )}
             </Card>
 
             <MapPlaceholder
-              locationLabel={`${donation.neighborhood} — ${donation.address}`}
-              coordinates={donation.mockCoordinates}
+              locationLabel={donation.pickupAddress}
+              coordinates={
+                donation.latitude !== null && donation.longitude !== null
+                  ? `${donation.latitude}, ${donation.longitude}`
+                  : "Coordinates not provided by donor"
+              }
             />
           </aside>
         </div>
-
-        <Modal
-          isOpen={claimModalOpen}
-          onClose={() => setClaimModalOpen(false)}
-          title="Donation Claim & Dispatch Preview"
-          subtitle={donation.title}
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setClaimModalOpen(false)}
-              >
-                Close
-              </Button>
-              <Button
-                variant="primary"
-                disabled
-                title="Claiming requires authenticated NGO backend endpoint"
-              >
-                Submit Claim (Backend Pending)
-              </Button>
-            </>
-          }
-        >
-          <div className="stack-md">
-            <MockNotice
-              label="Backend Required"
-              message="Once Express + Prisma + Socket.IO are connected, claiming this batch will lock it to your NGO and notify nearby volunteers."
-            />
-            <p className="text-sm text-secondary">
-              Batch <strong>{donation.id.toUpperCase()}</strong> requires{" "}
-              <strong>{donation.storageType}</strong> transport during{" "}
-              <strong>{donation.pickupWindow}</strong>.
-            </p>
-          </div>
-        </Modal>
       </PageContainer>
     </PublicLayout>
   );

@@ -2,6 +2,10 @@ import http from "node:http";
 import app from "./app.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import env from "./config/env.js";
+import {
+  startExpiryScheduler,
+  stopExpiryScheduler,
+} from "./jobs/expiry.job.js";
 import { logger } from "./utils/logger.js";
 
 const server = http.createServer(app);
@@ -9,7 +13,11 @@ const server = http.createServer(app);
 async function startServer() {
   // Attempt initial DB connection; if offline, server starts in degraded mode
   // so /api/v1/health can report 503 gracefully instead of crashing.
-  await connectDatabase();
+  const dbStatus = await connectDatabase();
+
+  if (dbStatus.connected) {
+    startExpiryScheduler();
+  }
 
   server.listen(env.port, () => {
     logger.info(
@@ -23,6 +31,7 @@ async function startServer() {
 
 async function shutdown(signal) {
   logger.info(`Received ${signal}. Closing HTTP server and database pool...`);
+  stopExpiryScheduler();
   server.close(async () => {
     await disconnectDatabase();
     process.exit(0);

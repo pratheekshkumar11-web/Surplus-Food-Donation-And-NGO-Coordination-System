@@ -1,0 +1,72 @@
+export const CATEGORY_LABELS = {
+  COOKED_MEALS: "Cooked Meals",
+  BAKERY_PRODUCE: "Bakery & Produce",
+  PACKAGED_STAPLES: "Packaged Staples",
+  DAIRY_BEVERAGES: "Dairy & Beverages",
+  OTHER: "Other Surplus",
+};
+
+export const STORAGE_LABELS = {
+  HOT_INSULATED: "Hot Insulated (> 60°C)",
+  REFRIGERATED: "Refrigerated (4°C)",
+  FROZEN: "Frozen (-18°C)",
+  AMBIENT: "Ambient / Dry",
+};
+
+export const DONATION_STATUS_META = {
+  AVAILABLE: { label: "Available", variant: "mint" },
+  REQUESTED: { label: "Requested", variant: "sage" },
+  ACCEPTED: { label: "Accepted", variant: "forest" },
+  ASSIGNED: { label: "Assigned", variant: "sage" },
+  PICKED_UP: { label: "Picked Up", variant: "sage" },
+  IN_TRANSIT: { label: "In Transit", variant: "sage" },
+  DELIVERED: { label: "Delivered", variant: "mint" },
+  CANCELLED: { label: "Cancelled", variant: "neutral" },
+  EXPIRED: { label: "Expired", variant: "terracotta" },
+};
+
+export const REQUEST_STATUS_META = {
+  PENDING: { label: "Pending Donor Review", variant: "sage" },
+  APPROVED: { label: "Accepted", variant: "mint" },
+  REJECTED: { label: "Rejected", variant: "neutral" },
+  CANCELLED: { label: "Cancelled", variant: "neutral" },
+  COMPLETED: { label: "Completed", variant: "forest" },
+};
+
+export const SAFETY_CHECKLIST_LABELS = [
+  {
+    key: "hygienicallyPrepared",
+    label: "Food was prepared and handled in clean, hygienic conditions",
+  },
+  {
+    key: "sealedPackaging",
+    label: "Items are packed in clean, food-grade sealed containers",
+  },
+  {
+    key: "storedAtSafeTemp",
+    label: "Batch has been maintained at the declared storage temperature",
+  },
+  {
+    key: "withinSafeWindow",
+    label: "Safe-consumption deadline accurately reflects freshness window",
+  },
+];
+
+export function formatDateTime(isoString) {
+  if (!isoString) return "—";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString([], {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export function toDateTimeLocalValue(dateInput) {
+  const date = dateInput ? new Date(dateInput) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

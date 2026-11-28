@@ -1,30 +1,32 @@
+import { useEffect, useState } from "react";
 import DonationCard from "../components/donations/DonationCard.jsx";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import { ArrowRightIcon } from "../components/ui/Icons.jsx";
 import { PageContainer } from "../components/ui/PageContainer.jsx";
-import { MOCK_DONATIONS, MOCK_IMPACT_SUMMARY } from "../data/mockData.js";
+import { MOCK_IMPACT_SUMMARY } from "../data/mockData.js";
 import PublicLayout from "../layouts/PublicLayout.jsx";
+import { fetchDonations } from "../services/api.js";
 
 const WORKFLOW_STEPS = [
   {
     step: "01",
     title: "Publish Surplus Batch",
     description:
-      "Kitchens, cafeterias, and grocers log safe surplus portions, storage conditions, allergens, and pickup windows.",
+      "Kitchens, cafeterias, and grocers log safe surplus quantities, storage conditions, allergens, and mandatory safety checks.",
   },
   {
     step: "02",
-    title: "Verified NGO Claim",
+    title: "Verified NGO Request & Donor Match",
     description:
-      "Nearby vetted NGOs review dietary compatibility and storage readiness before claiming a batch for distribution.",
+      "NGOs filter available batches and submit requests; donors accept one NGO atomically to prevent double-claims.",
   },
   {
     step: "03",
     title: "Coordinated Pickup & Delivery",
     description:
-      "Volunteers accept time-sensitive runs, follow cold/hot handling notes, and complete handoff verification.",
+      "Accepted batches transition through dispatch, pickup, and shelter handoff while overdue items auto-expire.",
   },
 ];
 
@@ -34,14 +36,14 @@ const ROLE_PREVIEWS = [
     to: "/dashboard/donor",
     badge: "Restaurants & Hostels",
     summary:
-      "Track active surplus batches, pickup windows, and completed shelter handoffs.",
+      "Create, edit, or cancel eligible surplus batches and accept or reject NGO requests.",
   },
   {
     role: "NGO Coordinator",
     to: "/dashboard/ngo",
     badge: "Verified Shelters",
     summary:
-      "Browse nearby surplus food matches, reserve portions, and track incoming ETAs.",
+      "Filter available donations by category, quantity, location, and urgency and request batches.",
   },
   {
     role: "Volunteer Courier",
@@ -55,12 +57,35 @@ const ROLE_PREVIEWS = [
     to: "/dashboard/admin",
     badge: "Governance & Safety",
     summary:
-      "Review NGO verification dossiers, monitor short expiry alerts, and oversee compliance.",
+      "Review NGO verification dossiers, monitor expiry alerts, and manage account status.",
   },
 ];
 
 export default function LandingPage() {
-  const featuredDonations = MOCK_DONATIONS.slice(0, 3);
+  const [liveDonations, setLiveDonations] = useState([]);
+  const [loadingDonations, setLoadingDonations] = useState(true);
+  const [donationsError, setDonationsError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDonations({}, controller.signal)
+      .then((res) => {
+        setLiveDonations((res?.data?.donations || []).slice(0, 3));
+        setDonationsError("");
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") {
+          setDonationsError(
+            err.message || "Backend live donation feed unavailable."
+          );
+        }
+      })
+      .finally(() => {
+        setLoadingDonations(false);
+      });
+
+    return () => controller.abort();
+  }, []);
 
   return (
     <PublicLayout>
@@ -70,7 +95,7 @@ export default function LandingPage() {
             <div className="stack-md">
               <div className="row-wrap">
                 <Badge variant="mint">Food Rescue Coordination</Badge>
-                <Badge variant="neutral">Phase 2 UI Prototype</Badge>
+                <Badge variant="neutral">PostgreSQL + Express + React</Badge>
               </div>
 
               <h1 className="hero-editorial__title">
@@ -96,8 +121,8 @@ export default function LandingPage() {
 
             <Card variant="elevated" className="stack-md">
               <div className="row-between">
-                <h2 style={{ fontSize: "1.2rem" }}>Rescue Snapshot</h2>
-                <Badge variant="neutral">Mock Data</Badge>
+                <h2 style={{ fontSize: "1.2rem" }}>Rescue Overview</h2>
+                <Badge variant="neutral">Sample Metrics</Badge>
               </div>
 
               <div className="grid-2" style={{ gap: "0.75rem" }}>
@@ -116,18 +141,16 @@ export default function LandingPage() {
                     >
                       {item.value}
                     </div>
-                    <div className="text-xs" style={{ fontWeight: 700, marginTop: "0.2rem" }}>
+                    <div
+                      className="text-xs"
+                      style={{ fontWeight: 700, marginTop: "0.2rem" }}
+                    >
                       {item.label}
                     </div>
                     <div className="text-xs text-muted">{item.detail}</div>
                   </div>
                 ))}
               </div>
-
-              <p className="text-xs text-muted">
-                Metrics shown above represent sample prototype figures prior to
-                PostgreSQL + Prisma backend integration.
-              </p>
             </Card>
           </div>
         </section>
@@ -155,7 +178,9 @@ export default function LandingPage() {
           <div className="section-head">
             <div>
               <span className="page-header__eyebrow">Role Workspaces</span>
-              <h2 id="roles-heading">Dedicated dashboards for every participant</h2>
+              <h2 id="roles-heading">
+                Dedicated dashboards for every participant
+              </h2>
             </div>
             <Button variant="ghost" size="sm" to="/login">
               Go to Sign In
@@ -169,7 +194,11 @@ export default function LandingPage() {
                 key={item.role}
                 interactive
                 className="stack-sm"
-                style={{ justifyContent: "space-between", display: "flex", flexDirection: "column" }}
+                style={{
+                  justifyContent: "space-between",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
               >
                 <div className="stack-sm">
                   <Badge variant="mint">{item.badge}</Badge>
@@ -178,7 +207,7 @@ export default function LandingPage() {
                 </div>
                 <div style={{ paddingTop: "0.5rem" }}>
                   <Button variant="outline" size="sm" to={item.to} fullWidth>
-                    Preview Dashboard
+                    Open Dashboard
                   </Button>
                 </div>
               </Card>
@@ -186,26 +215,50 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="section-band" aria-labelledby="listings-preview-heading">
+        <section
+          className="section-band"
+          aria-labelledby="listings-preview-heading"
+        >
           <div className="section-head">
             <div>
-              <span className="page-header__eyebrow">Active Board Preview</span>
-              <h2 id="listings-preview-heading">Sample surplus food donations</h2>
+              <span className="page-header__eyebrow">Live Surplus Board</span>
+              <h2 id="listings-preview-heading">
+                Available surplus food donations
+              </h2>
             </div>
             <Button variant="secondary" size="sm" to="/donations">
-              View All {MOCK_DONATIONS.length} Mock Listings
+              Browse All Donations
               <ArrowRightIcon size={14} />
             </Button>
           </div>
 
-          <div className="stack-md">
-            <MockNotice message="Featured cards below are static sample listings for layout and workflow preview." />
+          {loadingDonations ? (
+            <Card>
+              <p className="text-sm text-muted">
+                Loading live donations from backend...
+              </p>
+            </Card>
+          ) : donationsError ? (
+            <Card variant="subtle" className="stack-sm">
+              <p className="text-sm text-secondary">
+                Live donation feed unavailable ({donationsError}). Start the
+                backend server and PostgreSQL to browse live records.
+              </p>
+            </Card>
+          ) : liveDonations.length === 0 ? (
+            <Card variant="subtle" className="stack-sm">
+              <p className="text-sm text-secondary">
+                No active surplus donations are currently listed in PostgreSQL.
+                Sign in as a Donor to publish the first batch.
+              </p>
+            </Card>
+          ) : (
             <div className="grid-3">
-              {featuredDonations.map((donation) => (
+              {liveDonations.map((donation) => (
                 <DonationCard key={donation.id} donation={donation} />
               ))}
             </div>
-          </div>
+          )}
         </section>
       </PageContainer>
     </PublicLayout>

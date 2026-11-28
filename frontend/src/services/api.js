@@ -1,6 +1,14 @@
 const API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://localhost:5000/api/v1";
 
+const API_ORIGIN = API_BASE_URL.replace(/\/api\/v\d+\/?$/, "");
+
+export function resolveAssetUrl(assetPath) {
+  if (!assetPath) return null;
+  if (/^https?:\/\//i.test(assetPath)) return assetPath;
+  return `${API_ORIGIN}${assetPath.startsWith("/") ? "" : "/"}${assetPath}`;
+}
+
 export class ApiError extends Error {
   constructor(message, { status = 500, code = "API_ERROR", details = [] } = {}) {
     super(message);
@@ -14,18 +22,24 @@ export class ApiError extends Error {
 /**
  * Shared fetch wrapper configured with credentials: "include" so HttpOnly
  * authentication cookies are automatically transmitted without storing JWTs
- * in browser localStorage.
+ * in browser localStorage. Supports both JSON and FormData payloads.
  */
 export async function apiRequest(path, options = {}) {
   const { headers = {}, body, ...rest } = options;
+  const isFormData =
+    typeof FormData !== "undefined" && body instanceof FormData;
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     credentials: "include",
     headers: {
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(!isFormData && body !== undefined
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...headers,
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined
+      ? { body: isFormData ? body : JSON.stringify(body) }
+      : {}),
     ...rest,
   });
 
@@ -49,9 +63,6 @@ export async function apiRequest(path, options = {}) {
   return payload;
 }
 
-/**
- * Fetch backend and PostgreSQL health status from GET /api/v1/health.
- */
 export async function fetchHealthStatus(signal) {
   return apiRequest("/health", { signal });
 }
@@ -91,5 +102,68 @@ export async function deactivateMyAccount() {
   return apiRequest("/users/me/status", {
     method: "PATCH",
     body: { accountStatus: "INACTIVE" },
+  });
+}
+
+function buildQueryString(params = {}) {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "" && value !== "ALL") {
+      sp.set(key, String(value));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export async function fetchDonations(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/donations${qs}`, { signal });
+}
+
+export async function fetchDonationById(donationId, signal) {
+  return apiRequest(`/donations/${donationId}`, { signal });
+}
+
+export async function fetchDonorDonations(status = "ALL", signal) {
+  const qs = buildQueryString({ status });
+  return apiRequest(`/donations/my${qs}`, { signal });
+}
+
+export async function createDonation(payload) {
+  return apiRequest("/donations", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateDonation(donationId, payload) {
+  return apiRequest(`/donations/${donationId}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function cancelDonation(donationId) {
+  return apiRequest(`/donations/${donationId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export async function requestDonation(donationId, payload) {
+  return apiRequest(`/donations/${donationId}/requests`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function fetchMyNgoRequests(signal) {
+  return apiRequest("/donations/requests/my", { signal });
+}
+
+export async function respondToDonationRequest(donationId, requestId, action) {
+  return apiRequest(`/donations/${donationId}/requests/${requestId}/respond`, {
+    method: "PATCH",
+    body: { action },
   });
 }

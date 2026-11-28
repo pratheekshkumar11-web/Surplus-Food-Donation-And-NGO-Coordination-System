@@ -53,6 +53,12 @@ const envSchema = z
       .min(1)
       .optional()
       .default("sf_auth_token"),
+    EXPIRY_SWEEP_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(5000)
+      .optional()
+      .default(60000),
     ADMIN_SEED_NAME: z
       .string()
       .trim()
@@ -91,6 +97,7 @@ export function validateEnv(rawEnv = process.env) {
     JWT_SECRET: rawEnv.JWT_SECRET ?? "",
     JWT_EXPIRES_IN: rawEnv.JWT_EXPIRES_IN || undefined,
     AUTH_COOKIE_NAME: rawEnv.AUTH_COOKIE_NAME || undefined,
+    EXPIRY_SWEEP_INTERVAL_MS: rawEnv.EXPIRY_SWEEP_INTERVAL_MS || undefined,
     ADMIN_SEED_NAME: rawEnv.ADMIN_SEED_NAME || undefined,
     ADMIN_SEED_EMAIL: rawEnv.ADMIN_SEED_EMAIL ?? "",
     ADMIN_SEED_PASSWORD: rawEnv.ADMIN_SEED_PASSWORD ?? "",
@@ -115,6 +122,8 @@ export function validateEnv(rawEnv = process.env) {
     jwtSecretConfigured: Boolean(data.JWT_SECRET),
     jwtExpiresIn: data.JWT_EXPIRES_IN,
     authCookieName: data.AUTH_COOKIE_NAME,
+    expirySweepIntervalMs: data.EXPIRY_SWEEP_INTERVAL_MS,
+    uploadsDir: path.resolve(__dirname, "../../uploads"),
     adminSeedName: data.ADMIN_SEED_NAME,
     adminSeedEmail: data.ADMIN_SEED_EMAIL,
     adminSeedPassword: data.ADMIN_SEED_PASSWORD,

@@ -43,11 +43,14 @@ enum StorageType {
 
 enum DonationStatus {
   AVAILABLE
-  CLAIMED
+  REQUESTED
+  ACCEPTED
+  ASSIGNED
+  PICKED_UP
   IN_TRANSIT
   DELIVERED
-  EXPIRED
   CANCELLED
+  EXPIRED
 }
 
 enum RequestStatus {
@@ -183,22 +186,28 @@ model Donation {
   title              String
   description        String?
   category           FoodCategory
-  portions           Int
-  weightKg           Float
+  quantity           Float
+  quantityUnit       String         @default("portions")
   storageType        StorageType
-  dietaryTags        String[]
+  dietaryTags        String[]       @default([])
   allergens          String?
   packagingNotes     String?
   pickupInstructions String?
   pickupAddress      String
-  neighborhood       String
+  neighborhood       String?
   latitude           Float?
   longitude          Float?
+  preparedAt         DateTime
   pickupWindowStart  DateTime
-  pickupWindowEnd    DateTime
+  pickupWindowEnd    DateTime?
   expiresAt          DateTime
   imageUrl           String?
+  imageMimeType      String?
+  imageOriginalName  String?
+  safetyChecklist    Json
   status             DonationStatus @default(AVAILABLE)
+  cancelledAt        DateTime?
+  expiredAt          DateTime?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -208,13 +217,14 @@ model Donation {
 
   @@index([status, expiresAt])
   @@index([donorProfileId])
+  @@index([category])
 }
 
 model DonationRequest {
   id                String        @id @default(uuid())
   donationId        String
   ngoProfileId      String
-  requestedPortions Int
+  requestedQuantity Float
   notes             String?
   status            RequestStatus @default(PENDING)
   respondedAt       DateTime?
@@ -227,6 +237,7 @@ model DonationRequest {
 
   @@unique([donationId, ngoProfileId])
   @@index([status])
+  @@index([ngoProfileId])
 }
 
 model Delivery {
