@@ -1,48 +1,162 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MetricGrid,
   SectionPanel,
 } from "../components/dashboard/DashboardWidgets.jsx";
-import MapPlaceholder from "../components/donations/MapPlaceholder.jsx";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import DeliveryTrackerPanel from "../components/delivery/DeliveryTrackerPanel.jsx";
+import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
-import { Checkbox } from "../components/ui/Input.jsx";
-import Modal from "../components/ui/Modal.jsx";
-import { MOCK_VOLUNTEER_DASHBOARD } from "../data/mockData.js";
+import { Input, Select } from "../components/ui/Input.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import DashboardLayout from "../layouts/DashboardLayout.jsx";
+import {
+  acceptDeliveryTask,
+  fetchDeliveryQueue,
+  fetchMyDeliveries,
+} from "../services/api.js";
+import {
+  CATEGORY_LABELS,
+  formatDateTime,
+  formatDurationSec,
+} from "../utils/donationFormatters.js";
 
 const NAV_ITEMS = [
   { label: "Overview", href: "#vol-overview" },
-  { label: "Active Route", href: "#active-route", count: 1 },
-  { label: "Open Runs", href: "#open-runs", count: 2 },
+  { label: "Active & Past Runs", href: "#my-deliveries" },
+  { label: "Available Task Queue", href: "#open-runs" },
 ];
 
 export default function VolunteerDashboardPage() {
-  const { activeRun, openRuns, metrics, profile } = MOCK_VOLUNTEER_DASHBOARD;
-  const [checklistModalOpen, setChecklistModalOpen] = useState(false);
-  const [checkedSteps, setCheckedSteps] = useState([false, false, false]);
+  const { user, isAuthenticated } = useAuth();
+  const isVolunteerSession = isAuthenticated && user?.role === "VOLUNTEER";
 
-  const toggleStep = (index) => {
-    setCheckedSteps((prev) =>
-      prev.map((val, idx) => (idx === index ? !val : val))
-    );
+  const [queue, setQueue] = useState([]);
+  const [myDeliveries, setMyDeliveries] = useState([]);
+  const [filters, setFilters] = useState({
+    category: "ALL",
+    urgency: "ALL",
+    search: "",
+  });
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
+  const [busyTaskId, setBusyTaskId] = useState("");
+
+  const loadWorkspace = useCallback(
+    async (signal) => {
+      if (!isVolunteerSession) {
+        setQueue([]);
+        setMyDeliveries([]);
+        return;
+      }
+
+      setIsLoading(true);
+      setError("");
+      try {
+        const [queueRes, myRes] = await Promise.all([
+          fetchDeliveryQueue(filters, signal),
+          fetchMyDeliveries(signal),
+        ]);
+        setQueue(queueRes?.data?.tasks || []);
+        setMyDeliveries(myRes?.data?.deliveries || []);
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setError(err.message || "Unable to load volunteer delivery workspace.");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [isVolunteerSession, filters]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadWorkspace(controller.signal);
+    return () => controller.abort();
+  }, [loadWorkspace]);
+
+  const activeRuns = useMemo(
+    () =>
+      myDeliveries.filter((d) =>
+        ["VOLUNTEER_ASSIGNED", "PICKUP_CONFIRMED", "IN_TRANSIT"].includes(
+          d.status
+        )
+      ),
+    [myDeliveries]
+  );
+
+  const completedRuns = useMemo(
+    () => myDeliveries.filter((d) => d.status === "DELIVERY_CONFIRMED"),
+    [myDeliveries]
+  );
+
+  const metrics = useMemo(
+    () => [
+      {
+        label: "Open Delivery Queue",
+        value: isVolunteerSession ? String(queue.length) : "—",
+        meta: "Accepted batches awaiting courier",
+      },
+      {
+        label: "Active Assigned Runs",
+        value: isVolunteerSession ? String(activeRuns.length) : "—",
+        meta: "Ready for pickup or in transit",
+      },
+      {
+        label: "Completed Handoffs",
+        value: isVolunteerSession ? String(completedRuns.length) : "—",
+        meta: "QR-verified drop-offs",
+      },
+      {
+        label: "Courier Status",
+        value:
+          user?.volunteerProfile?.isAvailable === false ? "Paused" : "Available",
+        meta: user?.volunteerProfile?.vehicleType || "Volunteer Courier",
+      },
+    ],
+    [
+      isVolunteerSession,
+      queue.length,
+      activeRuns.length,
+      completedRuns.length,
+      user,
+    ]
+  );
+
+  const handleAcceptTask = async (task) => {
+    setBusyTaskId(task.id);
+    setActionError("");
+    setActionNotice("");
+    try {
+      await acceptDeliveryTask(task.id);
+      setActionNotice(
+        `Assigned "${task.donation?.title}" to you. Your Pickup QR verification step is now active.`
+      );
+      await loadWorkspace();
+    } catch (err) {
+      setActionError(err.message || "Unable to accept this delivery task.");
+      await loadWorkspace();
+    } finally {
+      setBusyTaskId("");
+    }
   };
 
   return (
     <DashboardLayout
       role="volunteer"
       roleLabel="Volunteer Courier"
-      userName={profile.userName}
-      organization={profile.organization}
+      userName={user?.fullName || "Volunteer Portal"}
+      organization={
+        user?.volunteerProfile?.serviceArea || "Community Food Transport"
+      }
       navItems={NAV_ITEMS}
       actions={
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => setChecklistModalOpen(true)}
-        >
-          Inspect Handoff Checklist
+        <Button variant="outline" size="sm" onClick={() => loadWorkspace()}>
+          Refresh Tasks
         </Button>
       }
     >
@@ -50,140 +164,204 @@ export default function VolunteerDashboardPage() {
         <MetricGrid metrics={metrics} />
       </div>
 
-      <section id="active-route" className="grid-asymmetric">
-        <SectionPanel
-          title="Active Assigned Pickup Run"
-          subtitle={`Run reference: ${activeRun.runCode}`}
-          action={<Badge variant="sage">In Progress (Mock)</Badge>}
-        >
-          <div className="stack-md">
-            <div>
-              <h3 style={{ fontSize: "1.08rem" }}>{activeRun.foodTitle}</h3>
-              <p className="text-sm text-secondary" style={{ marginTop: "0.25rem" }}>
-                Pickup Window: <strong>{activeRun.pickupWindow}</strong>
-              </p>
-            </div>
-
-            <div className="grid-2">
-              <Card variant="subtle" className="stack-sm">
-                <span className="text-xs text-muted">1. Pickup Donor</span>
-                <p className="text-sm" style={{ fontWeight: 600 }}>
-                  {activeRun.pickupLocation}
-                </p>
-              </Card>
-              <Card variant="mint" className="stack-sm">
-                <span className="text-xs text-muted">2. Drop-Off NGO</span>
-                <p className="text-sm" style={{ fontWeight: 600 }}>
-                  {activeRun.dropoffLocation}
-                </p>
-              </Card>
-            </div>
-
-            <div className="alert-banner">
-              <strong className="text-sm">Handling Requirement</strong>
-              <p className="text-sm text-secondary">{activeRun.handlingNote}</p>
-            </div>
-
-            <div className="row-wrap">
-              <Button
-                variant="outline"
-                size="sm"
-                to={`/donations/${activeRun.donationId}`}
-              >
-                View Batch Details
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setChecklistModalOpen(true)}
-              >
-                Open Pickup Checklist
-              </Button>
-            </div>
-          </div>
-        </SectionPanel>
-
-        <MapPlaceholder
-          title="Active Route Map Preview"
-          locationLabel="Domlur Layout -> Indiranagar 100ft Rd"
-          coordinates="12.9609 N -> 12.9784 N"
-          routeNote="Leaflet + OpenStreetMap polyline routing between donor and NGO will render here."
-        />
-      </section>
-
-      <section id="open-runs">
-        <SectionPanel
-          title="Open Community Pickup Queue"
-          subtitle="Unassigned deliveries needing volunteer transport."
-        >
-          <div className="grid-2">
-            {openRuns.map((run) => (
-              <Card key={run.id} className="stack-sm">
-                <div className="row-between">
-                  <Badge variant="terracotta">{run.priorityLabel}</Badge>
-                  <span className="text-xs text-muted">{run.window}</span>
-                </div>
-                <h3 style={{ fontSize: "1.03rem" }}>{run.title}</h3>
-                <p className="text-sm text-secondary">{run.route}</p>
-                <div className="row-between" style={{ paddingTop: "0.4rem" }}>
-                  <Button variant="outline" size="sm" to={`/donations/${run.id}`}>
-                    Inspect Batch
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled
-                    title="Accepting delivery runs requires backend coordination API"
-                  >
-                    Accept Run (Backend Pending)
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </SectionPanel>
-      </section>
-
-      <Modal
-        isOpen={checklistModalOpen}
-        onClose={() => setChecklistModalOpen(false)}
-        title="Volunteer Pickup & Handoff Checklist"
-        subtitle={activeRun.runCode}
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => setChecklistModalOpen(false)}
-            >
-              Close
+      {!isVolunteerSession ? (
+        <Card className="stack-md">
+          <h2 style={{ fontSize: "1.25rem" }}>Sign In as a Volunteer Courier</h2>
+          <p className="text-sm text-secondary">
+            Live task claiming, consented GPS broadcasting over Socket.IO, and QR
+            pickup/delivery verification require an authenticated{" "}
+            <strong>VOLUNTEER</strong> account.
+          </p>
+          <div className="row-wrap">
+            <Button variant="primary" size="sm" to="/login">
+              Sign In
             </Button>
-            <Button
-              variant="primary"
-              disabled
-              title="Delivery confirmation requires backend endpoint"
-            >
-              Submit Handoff (Backend Pending)
+            <Button variant="outline" size="sm" to="/signup">
+              Register as Volunteer
             </Button>
-          </>
-        }
-      >
-        <div className="stack-md">
-          <MockNotice
-            label="Local Checklist Preview"
-            message="You can test checking items locally; submitting final delivery confirmation awaits backend APIs."
-          />
-          <div className="stack-sm">
-            {activeRun.checklist.map((step, index) => (
-              <Checkbox
-                key={step}
-                label={step}
-                checked={checkedSteps[index]}
-                onChange={() => toggleStep(index)}
-              />
-            ))}
           </div>
-        </div>
-      </Modal>
+        </Card>
+      ) : (
+        <>
+          {error && (
+            <div className="alert-banner alert-banner--terracotta" role="alert">
+              <strong className="text-sm">Workspace Error</strong>
+              <p className="text-sm text-secondary">{error}</p>
+            </div>
+          )}
+
+          {actionError && (
+            <div className="alert-banner alert-banner--terracotta" role="alert">
+              <strong className="text-sm">Delivery Action Notice</strong>
+              <p className="text-sm text-secondary">{actionError}</p>
+            </div>
+          )}
+
+          {actionNotice && (
+            <div className="alert-banner" role="status">
+              <strong className="text-sm">Task Updated</strong>
+              <p className="text-sm text-secondary">{actionNotice}</p>
+            </div>
+          )}
+
+          <section id="my-deliveries" className="stack-md">
+            <SectionPanel
+              title="Active &amp; Completed Deliveries"
+              subtitle="Grant explicit consent to share live location over Socket.IO and verify Donor Pickup / NGO Delivery via single-use QR codes."
+            >
+              {isLoading && myDeliveries.length === 0 ? (
+                <p className="text-sm text-muted">
+                  Loading assigned deliveries...
+                </p>
+              ) : myDeliveries.length === 0 ? (
+                <p className="text-sm text-secondary">
+                  You have no assigned delivery runs yet. Accept an available
+                  task below to start.
+                </p>
+              ) : (
+                <div className="stack-md">
+                  {myDeliveries.map((deliv) => (
+                    <DeliveryTrackerPanel
+                      key={deliv.id}
+                      delivery={deliv}
+                      viewerRole="VOLUNTEER"
+                      onReload={() => loadWorkspace()}
+                    />
+                  ))}
+                </div>
+              )}
+            </SectionPanel>
+          </section>
+
+          <section id="open-runs">
+            <SectionPanel
+              title="Available Delivery Tasks"
+              subtitle="Accepted food donations waiting for an available volunteer. Only one volunteer can claim each task."
+            >
+              <div className="stack-md">
+                <div className="grid-3">
+                  <Input
+                    label="Search Pickup or NGO"
+                    placeholder="Neighborhood, food title, or NGO"
+                    value={filters.search}
+                    onChange={(e) =>
+                      setFilters((p) => ({ ...p, search: e.target.value }))
+                    }
+                  />
+                  <Select
+                    label="Food Category"
+                    value={filters.category}
+                    onChange={(e) =>
+                      setFilters((p) => ({ ...p, category: e.target.value }))
+                    }
+                    options={[
+                      { value: "ALL", label: "All Categories" },
+                      { value: "COOKED_MEALS", label: "Cooked Meals" },
+                      { value: "BAKERY_PRODUCE", label: "Bakery & Produce" },
+                      { value: "PACKAGED_STAPLES", label: "Packaged Staples" },
+                      { value: "DAIRY_BEVERAGES", label: "Dairy & Beverages" },
+                      { value: "OTHER", label: "Other Surplus" },
+                    ]}
+                  />
+                  <Select
+                    label="Urgency"
+                    value={filters.urgency}
+                    onChange={(e) =>
+                      setFilters((p) => ({ ...p, urgency: e.target.value }))
+                    }
+                    options={[
+                      { value: "ALL", label: "All Urgencies" },
+                      { value: "URGENT", label: "Urgent (< 3h)" },
+                      { value: "TODAY", label: "Today (< 12h)" },
+                      { value: "STANDARD", label: "Standard" },
+                    ]}
+                  />
+                </div>
+
+                {queue.length === 0 ? (
+                  <p className="text-sm text-secondary">
+                    No open delivery requests match your filters right now.
+                  </p>
+                ) : (
+                  <div className="grid-2">
+                    {queue.map((task) => (
+                      <Card key={task.id} className="stack-sm">
+                        <div className="row-between">
+                          <Badge variant="mint">
+                            {CATEGORY_LABELS[task.donation?.category] ||
+                              task.donation?.category}
+                          </Badge>
+                          <div className="row-wrap">
+                            {task.estimatedDistanceKm !== null && (
+                              <Badge variant="neutral">
+                                {task.estimatedDistanceKm} km
+                              </Badge>
+                            )}
+                            {task.estimatedDurationSec !== null && (
+                              <Badge variant="sage">
+                                ~{formatDurationSec(task.estimatedDurationSec)}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <h3 style={{ fontSize: "1.05rem" }}>
+                          {task.donation?.title}
+                        </h3>
+
+                        <p className="text-xs text-secondary">
+                          <strong>Pickup:</strong>{" "}
+                          {task.pickup?.organizationName} &mdash;{" "}
+                          {task.pickup?.address}
+                        </p>
+                        <p className="text-xs text-secondary">
+                          <strong>Drop-off NGO:</strong>{" "}
+                          {task.dropoff?.organizationName} &mdash;{" "}
+                          {task.dropoff?.address}
+                        </p>
+                        <p className="text-xs text-muted">
+                          {task.donation?.requestedQuantity}{" "}
+                          {task.donation?.quantityUnit} &middot; Consume before{" "}
+                          {formatDateTime(task.donation?.expiresAt)}
+                        </p>
+
+                        {task.deliveryNotes && (
+                          <p className="text-xs text-muted">
+                            Note: {task.deliveryNotes}
+                          </p>
+                        )}
+
+                        <div
+                          className="row-between"
+                          style={{ paddingTop: "0.4rem" }}
+                        >
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            to={`/donations/${task.donationId}`}
+                          >
+                            Batch Details
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busyTaskId === task.id}
+                            onClick={() => handleAcceptTask(task)}
+                          >
+                            {busyTaskId === task.id
+                              ? "Claiming..."
+                              : "Accept Delivery Task"}
+                          </Button>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </SectionPanel>
+          </section>
+        </>
+      )}
     </DashboardLayout>
   );
 }

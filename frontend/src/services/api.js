@@ -1,7 +1,7 @@
 const API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://localhost:5000/api/v1";
 
-const API_ORIGIN = API_BASE_URL.replace(/\/api\/v\d+\/?$/, "");
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v\d+\/?$/, "");
 
 export function resolveAssetUrl(assetPath) {
   if (!assetPath) return null;
@@ -198,6 +198,76 @@ export async function restoreRecommendation(recommendationId) {
 
 export async function acceptRecommendation(recommendationId, payload = {}) {
   return apiRequest(`/recommendations/${recommendationId}/accept`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function requestVolunteerDelivery(payload) {
+  return apiRequest("/deliveries/request-volunteer", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function fetchDeliveryQueue(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/deliveries/queue${qs}`, { signal });
+}
+
+export async function fetchMyDeliveries(signal) {
+  return apiRequest("/deliveries/my", { signal });
+}
+
+export async function fetchDeliveryById(deliveryId, signal) {
+  return apiRequest(`/deliveries/${deliveryId}`, { signal });
+}
+
+export async function acceptDeliveryTask(deliveryId) {
+  return apiRequest(`/deliveries/${deliveryId}/accept`, {
+    method: "POST",
+  });
+}
+
+export async function fetchDeliveryRoute(deliveryId, signal) {
+  return apiRequest(`/deliveries/${deliveryId}/route`, { signal });
+}
+
+export async function startDeliveryLocationSharing(deliveryId, payload) {
+  return apiRequest(`/deliveries/${deliveryId}/location/start`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function sendDeliveryLocationUpdate(deliveryId, payload) {
+  return apiRequest(`/deliveries/${deliveryId}/location`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function stopDeliveryLocationSharing(deliveryId) {
+  return apiRequest(`/deliveries/${deliveryId}/location/stop`, {
+    method: "POST",
+  });
+}
+
+export async function confirmDeliveryPickupQr(deliveryId, payload) {
+  return apiRequest(`/deliveries/${deliveryId}/confirm-pickup`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function startDeliveryTransit(deliveryId) {
+  return apiRequest(`/deliveries/${deliveryId}/start-transit`, {
+    method: "POST",
+  });
+}
+
+export async function confirmDeliveryDropoffQr(deliveryId, payload) {
+  return apiRequest(`/deliveries/${deliveryId}/confirm-delivery`, {
     method: "POST",
     body: payload,
   });

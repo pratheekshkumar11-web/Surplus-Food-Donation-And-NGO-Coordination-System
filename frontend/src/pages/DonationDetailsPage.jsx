@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import MapPlaceholder from "../components/donations/MapPlaceholder.jsx";
+import DeliveryTrackerPanel from "../components/delivery/DeliveryTrackerPanel.jsx";
+import DeliveryMap from "../components/maps/DeliveryMap.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
@@ -15,6 +16,7 @@ import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import PublicLayout from "../layouts/PublicLayout.jsx";
 import {
+  fetchDeliveryById,
   fetchDonationById,
   requestDonation,
   resolveAssetUrl,
@@ -34,6 +36,7 @@ export default function DonationDetailsPage() {
   const { user, isAuthenticated } = useAuth();
 
   const [donation, setDonation] = useState(null);
+  const [authorizedDelivery, setAuthorizedDelivery] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -54,6 +57,19 @@ export default function DonationDetailsPage() {
         if (loaded) {
           setReqQuantity(String(loaded.quantity));
         }
+        if (isAuthenticated && loaded?.deliverySummary?.id) {
+          try {
+            const delivRes = await fetchDeliveryById(
+              loaded.deliverySummary.id,
+              signal
+            );
+            setAuthorizedDelivery(delivRes?.data?.delivery || null);
+          } catch {
+            setAuthorizedDelivery(null);
+          }
+        } else {
+          setAuthorizedDelivery(null);
+        }
       } catch (err) {
         if (err.name !== "AbortError") {
           setError(err.message || "Unable to load donation details.");
@@ -62,7 +78,7 @@ export default function DonationDetailsPage() {
         setIsLoading(false);
       }
     },
-    [id]
+    [id, isAuthenticated]
   );
 
   useEffect(() => {
@@ -538,16 +554,53 @@ export default function DonationDetailsPage() {
               )}
             </Card>
 
-            <MapPlaceholder
-              locationLabel={donation.pickupAddress}
-              coordinates={
-                donation.latitude !== null && donation.longitude !== null
-                  ? `${donation.latitude}, ${donation.longitude}`
-                  : "Coordinates not provided by donor"
-              }
-            />
+            <Card className="stack-sm">
+              <DeliveryMap
+                title={
+                  authorizedDelivery
+                    ? "Live Delivery Route Map"
+                    : "Pickup Location Map"
+                }
+                pickup={
+                  authorizedDelivery?.pickup || {
+                    organizationName: donation.donorProfile?.organizationName,
+                    address: donation.pickupAddress,
+                    latitude: donation.latitude,
+                    longitude: donation.longitude,
+                  }
+                }
+                dropoff={authorizedDelivery?.dropoff || null}
+                liveLocation={authorizedDelivery?.liveLocation || null}
+                isSharingLocation={Boolean(
+                  authorizedDelivery?.isSharingLocation
+                )}
+                routeGeometry={authorizedDelivery?.routeGeometry || null}
+                routeProvider={authorizedDelivery?.routeProvider || null}
+                estimatedDistanceKm={
+                  authorizedDelivery?.estimatedDistanceKm ?? null
+                }
+                estimatedDurationSec={
+                  authorizedDelivery?.estimatedDurationSec ?? null
+                }
+                estimatedArrivalAt={
+                  authorizedDelivery?.estimatedArrivalAt ?? null
+                }
+                etaProvided={Boolean(authorizedDelivery?.etaProvided)}
+                height="260px"
+              />
+            </Card>
           </aside>
         </div>
+
+        {authorizedDelivery && (
+          <div style={{ marginTop: "var(--space-6)" }}>
+            <DeliveryTrackerPanel
+              delivery={authorizedDelivery}
+              viewerRole={user?.role}
+              onReload={loadDetails}
+            />
+          </div>
+        )}
       </PageContainer>
     </PublicLayout>
   );

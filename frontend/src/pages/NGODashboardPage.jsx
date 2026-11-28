@@ -3,6 +3,7 @@ import {
   MetricGrid,
   SectionPanel,
 } from "../components/dashboard/DashboardWidgets.jsx";
+import DeliveryTrackerPanel from "../components/delivery/DeliveryTrackerPanel.jsx";
 import DonationCard from "../components/donations/DonationCard.jsx";
 import RecommendationCard from "../components/matching/RecommendationCard.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -16,13 +17,16 @@ import DashboardLayout from "../layouts/DashboardLayout.jsx";
 import {
   acceptRecommendation,
   fetchDonations,
+  fetchMyDeliveries,
   fetchMyNgoRequests,
   fetchNgoRecommendations,
   ignoreRecommendation,
   requestDonation,
+  requestVolunteerDelivery,
   restoreRecommendation,
 } from "../services/api.js";
 import {
+  DELIVERY_STATUS_META,
   REQUEST_STATUS_META,
   formatDateTime,
 } from "../utils/donationFormatters.js";
@@ -32,6 +36,7 @@ const NAV_ITEMS = [
   { label: "Recommended For You", href: "#recommended-donations" },
   { label: "Browse All Donations", href: "#nearby-matches" },
   { label: "My Requests", href: "#incoming-queue" },
+  { label: "Live Deliveries", href: "#delivery-tracking" },
 ];
 
 export default function NGODashboardPage() {
@@ -40,7 +45,9 @@ export default function NGODashboardPage() {
 
   const [donations, setDonations] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
+  const [busyDispatchId, setBusyDispatchId] = useState("");
 
   const [filters, setFilters] = useState({
     category: "ALL",
@@ -75,15 +82,21 @@ export default function NGODashboardPage() {
       setIsLoading(true);
       setError("");
       try {
-        const [donationsRes, requestsRes] = await Promise.all([
+        const [donationsRes, requestsRes, deliveriesRes] = await Promise.all([
           fetchDonations(filters, signal),
           isNgoSession ? fetchMyNgoRequests(signal) : Promise.resolve(null),
+          isNgoSession ? fetchMyDeliveries(signal) : Promise.resolve(null),
         ]);
         setDonations(donationsRes?.data?.donations || []);
         if (requestsRes) {
           setMyRequests(requestsRes?.data?.requests || []);
         } else {
           setMyRequests([]);
+        }
+        if (deliveriesRes) {
+          setDeliveries(deliveriesRes?.data?.deliveries || []);
+        } else {
+          setDeliveries([]);
         }
       } catch (err) {
         if (err.name !== "AbortError") {
@@ -260,6 +273,23 @@ export default function NGODashboardPage() {
       setRecError(err.message || "Unable to restore recommendation.");
     } finally {
       setBusyRecId("");
+    }
+  };
+
+  const handleRequestVolunteer = async (req) => {
+    setBusyDispatchId(req.id);
+    setError("");
+    setActionNotice("");
+    try {
+      await requestVolunteerDelivery({ donationId: req.donationId });
+      setActionNotice(
+        `Volunteer pickup requested for "${req.donation?.title}". Nearby volunteers can now claim this delivery run.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Unable to request a volunteer for this batch.");
+    } finally {
+      setBusyDispatchId("");
     }
   };
 
@@ -562,6 +592,20 @@ export default function NGODashboardPage() {
                       label: req.status,
                       variant: "neutral",
                     };
+                    const existingDelivery =
+                      req.donation?.deliverySummary ||
+                      deliveries.find((d) => d.donationId === req.donationId);
+                    const canRequestVolunteer =
+                      req.status === "APPROVED" &&
+                      req.donation?.status === "ACCEPTED" &&
+                      !existingDelivery;
+                    const deliveryMeta = existingDelivery
+                      ? DELIVERY_STATUS_META[existingDelivery.status] || {
+                          label: existingDelivery.status,
+                          variant: "neutral",
+                        }
+                      : null;
+
                     return (
                       <tr key={req.id}>
                         <td>
@@ -576,24 +620,77 @@ export default function NGODashboardPage() {
                         </td>
                         <td>{formatDateTime(req.donation?.expiresAt)}</td>
                         <td>
-                          <Badge variant={reqMeta.variant}>
-                            {reqMeta.label}
-                          </Badge>
+                          <div className="row-wrap">
+                            <Badge variant={reqMeta.variant}>
+                              {reqMeta.label}
+                            </Badge>
+                            {deliveryMeta && (
+                              <Badge variant={deliveryMeta.variant}>
+                                {deliveryMeta.label}
+                              </Badge>
+                            )}
+                          </div>
                         </td>
                         <td>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            to={`/donations/${req.donationId}`}
-                          >
-                            View
-                          </Button>
+                          <div className="row-wrap">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              to={`/donations/${req.donationId}`}
+                            >
+                              View
+                            </Button>
+                            {canRequestVolunteer && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={busyDispatchId === req.id}
+                                onClick={() => handleRequestVolunteer(req)}
+                              >
+                                {busyDispatchId === req.id
+                                  ? "Dispatching..."
+                                  : "Request Volunteer"}
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </SectionPanel>
+      </section>
+
+      <section id="delivery-tracking">
+        <SectionPanel
+          title="Live Delivery Tracking &amp; Delivery QR"
+          subtitle="Monitor assigned volunteer routes in real time via Socket.IO and display your single-use Delivery QR at drop-off."
+        >
+          {!isNgoSession ? (
+            <Card variant="subtle" className="stack-sm">
+              <p className="text-sm text-secondary">
+                Sign in with an <strong>NGO</strong> account to monitor live
+                deliveries and reveal your single-use Delivery Confirmation QR.
+              </p>
+            </Card>
+          ) : deliveries.length === 0 ? (
+            <p className="text-sm text-secondary">
+              No volunteer deliveries yet. Once a donor accepts your request,
+              click <strong>Request Volunteer</strong> in My Requests above.
+            </p>
+          ) : (
+            <div className="stack-md">
+              {deliveries.map((delivery) => (
+                <DeliveryTrackerPanel
+                  key={delivery.id}
+                  delivery={delivery}
+                  viewerRole="NGO"
+                  onReload={() => loadData()}
+                />
+              ))}
             </div>
           )}
         </SectionPanel>

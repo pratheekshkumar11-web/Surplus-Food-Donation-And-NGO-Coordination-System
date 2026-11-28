@@ -4,6 +4,7 @@ import {
   deleteDonationImageFile,
   saveValidatedDonationImage,
 } from "../middleware/upload.middleware.js";
+import { emitDeliveryEvent } from "../realtime/socket.js";
 import { AppError } from "../utils/AppError.js";
 import {
   serializeDonation,
@@ -25,6 +26,21 @@ const DONATION_LIST_INCLUDE = {
       user: { select: { id: true, fullName: true, phone: true } },
     },
   },
+  delivery: {
+    select: {
+      id: true,
+      status: true,
+      volunteerProfileId: true,
+      isSharingLocation: true,
+      estimatedDistanceKm: true,
+      estimatedArrivalAt: true,
+      assignedAt: true,
+      pickedUpAt: true,
+      inTransitAt: true,
+      deliveredAt: true,
+      cancelledAt: true,
+    },
+  },
 };
 
 const DONATION_FULL_INCLUDE = {
@@ -41,6 +57,21 @@ const DONATION_FULL_INCLUDE = {
           user: { select: { id: true, fullName: true, phone: true } },
         },
       },
+    },
+  },
+  delivery: {
+    select: {
+      id: true,
+      status: true,
+      volunteerProfileId: true,
+      isSharingLocation: true,
+      estimatedDistanceKm: true,
+      estimatedArrivalAt: true,
+      assignedAt: true,
+      pickedUpAt: true,
+      inTransitAt: true,
+      deliveredAt: true,
+      cancelledAt: true,
     },
   },
 };
@@ -498,11 +529,59 @@ export async function cancelDonation(user, donationId, db = prisma) {
       },
     });
 
+    if (tx.delivery?.findUnique) {
+      const linkedDelivery = await tx.delivery.findUnique({
+        where: { donationId },
+        select: { id: true, volunteerProfileId: true, isSharingLocation: true },
+      });
+
+      if (linkedDelivery) {
+        await tx.delivery.updateMany({
+          where: {
+            id: linkedDelivery.id,
+            status: { in: ["ACCEPTED", "VOLUNTEER_ASSIGNED"] },
+          },
+          data: {
+            status: "CANCELLED",
+            cancelledAt: now,
+            isSharingLocation: false,
+            locationSharingStoppedAt: now,
+            volunteerLatitude: null,
+            volunteerLongitude: null,
+            volunteerHeading: null,
+            volunteerSpeedKmh: null,
+            pickupTokenCiphertext: null,
+            deliveryTokenCiphertext: null,
+          },
+        });
+
+        if (linkedDelivery.volunteerProfileId && tx.volunteerProfile?.update) {
+          await tx.volunteerProfile.update({
+            where: { id: linkedDelivery.volunteerProfileId },
+            data: { currentLatitude: null, currentLongitude: null },
+          });
+        }
+      }
+    }
+
     return tx.donation.findUnique({
       where: { id: donationId },
       include: DONATION_FULL_INCLUDE,
     });
   });
+
+  if (updated.delivery?.id && updated.delivery.status === "CANCELLED") {
+    emitDeliveryEvent(updated.delivery.id, "delivery:location_stopped", {
+      deliveryId: updated.delivery.id,
+      stoppedAt: now.toISOString(),
+      reason: "Delivery cancelled by donor",
+    });
+    emitDeliveryEvent(updated.delivery.id, "delivery:status_updated", {
+      deliveryId: updated.delivery.id,
+      status: "CANCELLED",
+      isSharingLocation: false,
+    });
+  }
 
   await safeRecalculateForDonation(updated.id, db);
   return serializeDonation(updated);

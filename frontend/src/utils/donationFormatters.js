@@ -33,6 +33,37 @@ export const REQUEST_STATUS_META = {
   COMPLETED: { label: "Completed", variant: "forest" },
 };
 
+export const DELIVERY_STATUS_META = {
+  ACCEPTED: { label: "Accepted (Awaiting Volunteer)", variant: "mint" },
+  VOLUNTEER_ASSIGNED: { label: "Volunteer Assigned", variant: "sage" },
+  PICKUP_CONFIRMED: { label: "Pickup Confirmed (QR)", variant: "sage" },
+  IN_TRANSIT: { label: "In Transit", variant: "forest" },
+  DELIVERY_CONFIRMED: { label: "Delivery Confirmed (QR)", variant: "forest" },
+  FAILED: { label: "Delivery Failed", variant: "terracotta" },
+  CANCELLED: { label: "Cancelled", variant: "neutral" },
+};
+
+export const DELIVERY_WORKFLOW_STEPS = [
+  { key: "ACCEPTED", label: "Accepted" },
+  { key: "VOLUNTEER_ASSIGNED", label: "Volunteer Assigned" },
+  { key: "PICKUP_CONFIRMED", label: "Pickup Confirmed" },
+  { key: "IN_TRANSIT", label: "In Transit" },
+  { key: "DELIVERY_CONFIRMED", label: "Delivery Confirmed" },
+];
+
+export function formatDurationSec(seconds) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    return "—";
+  }
+  const mins = Math.max(1, Math.round(seconds / 60));
+  if (mins < 60) {
+    return `${mins} min`;
+  }
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export const SAFETY_CHECKLIST_LABELS = [
   {
     key: "hygienicallyPrepared",

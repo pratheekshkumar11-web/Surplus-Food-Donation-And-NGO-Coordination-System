@@ -6,9 +6,18 @@ import {
   startExpiryScheduler,
   stopExpiryScheduler,
 } from "./jobs/expiry.job.js";
+import { closeSocketServer, initSocketServer } from "./realtime/socket.js";
+import {
+  stopLocationSharing,
+  updateVolunteerLocation,
+} from "./services/delivery.service.js";
 import { logger } from "./utils/logger.js";
 
 const server = http.createServer(app);
+initSocketServer(server, {
+  onLocationUpdate: updateVolunteerLocation,
+  onLocationStop: stopLocationSharing,
+});
 
 async function startServer() {
   // Attempt initial DB connection; if offline, server starts in degraded mode
@@ -30,8 +39,9 @@ async function startServer() {
 }
 
 async function shutdown(signal) {
-  logger.info(`Received ${signal}. Closing HTTP server and database pool...`);
+  logger.info(`Received ${signal}. Closing HTTP server, Socket.IO, and database pool...`);
   stopExpiryScheduler();
+  await closeSocketServer();
   server.close(async () => {
     await disconnectDatabase();
     process.exit(0);

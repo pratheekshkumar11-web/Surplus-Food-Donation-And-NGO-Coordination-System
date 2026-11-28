@@ -66,6 +66,32 @@ const envSchema = z
       .default("Platform Administrator"),
     ADMIN_SEED_EMAIL: z.string().trim().optional().default(""),
     ADMIN_SEED_PASSWORD: z.string().optional().default(""),
+    QR_TOKEN_SECRET: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (value) => value === "" || value.length >= 16,
+        "QR_TOKEN_SECRET must be at least 16 characters when configured"
+      ),
+    ROUTING_PROVIDER: z
+      .enum(["osrm", "disabled"])
+      .optional()
+      .default("osrm"),
+    ROUTING_BASE_URL: z
+      .string()
+      .trim()
+      .url("ROUTING_BASE_URL must be a valid URL")
+      .optional()
+      .default("https://router.project-osrm.org"),
+    ROUTING_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(500)
+      .max(20000)
+      .optional()
+      .default(5000),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && !data.DATABASE_URL) {
@@ -101,6 +127,10 @@ export function validateEnv(rawEnv = process.env) {
     ADMIN_SEED_NAME: rawEnv.ADMIN_SEED_NAME || undefined,
     ADMIN_SEED_EMAIL: rawEnv.ADMIN_SEED_EMAIL ?? "",
     ADMIN_SEED_PASSWORD: rawEnv.ADMIN_SEED_PASSWORD ?? "",
+    QR_TOKEN_SECRET: rawEnv.QR_TOKEN_SECRET ?? "",
+    ROUTING_PROVIDER: rawEnv.ROUTING_PROVIDER || undefined,
+    ROUTING_BASE_URL: rawEnv.ROUTING_BASE_URL || undefined,
+    ROUTING_TIMEOUT_MS: rawEnv.ROUTING_TIMEOUT_MS || undefined,
   });
 
   if (!parsed.success) {
@@ -127,6 +157,10 @@ export function validateEnv(rawEnv = process.env) {
     adminSeedName: data.ADMIN_SEED_NAME,
     adminSeedEmail: data.ADMIN_SEED_EMAIL,
     adminSeedPassword: data.ADMIN_SEED_PASSWORD,
+    qrTokenSecret: data.QR_TOKEN_SECRET,
+    routingProvider: data.ROUTING_PROVIDER,
+    routingBaseUrl: data.ROUTING_BASE_URL,
+    routingTimeoutMs: data.ROUTING_TIMEOUT_MS,
   };
 }
 

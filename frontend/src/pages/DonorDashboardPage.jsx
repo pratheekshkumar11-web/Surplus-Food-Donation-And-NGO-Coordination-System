@@ -3,6 +3,7 @@ import {
   MetricGrid,
   SectionPanel,
 } from "../components/dashboard/DashboardWidgets.jsx";
+import DeliveryTrackerPanel from "../components/delivery/DeliveryTrackerPanel.jsx";
 import DonationFormModal from "../components/donations/DonationFormModal.jsx";
 import RecommendationCard from "../components/matching/RecommendationCard.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
@@ -18,6 +19,7 @@ import {
   cancelDonation,
   fetchDonationRecommendations,
   fetchDonorDonations,
+  fetchMyDeliveries,
   ignoreRecommendation,
   respondToDonationRequest,
   restoreRecommendation,
@@ -42,6 +44,7 @@ const NAV_ITEMS = [
   { label: "Recommended NGOs", href: "#recommended-ngos" },
   { label: "My Donations", href: "#my-donations" },
   { label: "NGO Requests", href: "#incoming-requests" },
+  { label: "Live Deliveries", href: "#delivery-tracking" },
 ];
 
 export default function DonorDashboardPage() {
@@ -49,6 +52,7 @@ export default function DonorDashboardPage() {
   const isDonorSession = isAuthenticated && user?.role === "DONOR";
 
   const [donations, setDonations] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
   const [statusTab, setStatusTab] = useState("ALL");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
@@ -75,15 +79,20 @@ export default function DonorDashboardPage() {
     async (signal) => {
       if (!isDonorSession) {
         setDonations([]);
+        setDeliveries([]);
         return;
       }
 
       setIsLoading(true);
       setError("");
       try {
-        const res = await fetchDonorDonations("ALL", signal);
-        const list = res?.data?.donations || [];
+        const [donRes, delivRes] = await Promise.all([
+          fetchDonorDonations("ALL", signal),
+          fetchMyDeliveries(signal),
+        ]);
+        const list = donRes?.data?.donations || [];
         setDonations(list);
+        setDeliveries(delivRes?.data?.deliveries || []);
       } catch (err) {
         if (err.name !== "AbortError") {
           setError(err.message || "Unable to load donor donations.");
@@ -742,6 +751,31 @@ export default function DonorDashboardPage() {
                       })}
                     </tbody>
                   </table>
+                </div>
+              )}
+            </SectionPanel>
+          </section>
+
+          <section id="delivery-tracking">
+            <SectionPanel
+              title="Active Delivery Tracking &amp; Pickup QR"
+              subtitle="Track volunteer pickup &amp; transit via Socket.IO and show your single-use Pickup QR code to the assigned courier."
+            >
+              {deliveries.length === 0 ? (
+                <p className="text-sm text-secondary">
+                  No volunteer deliveries scheduled yet. After accepting an NGO
+                  request, the NGO can request a volunteer courier.
+                </p>
+              ) : (
+                <div className="stack-md">
+                  {deliveries.map((delivery) => (
+                    <DeliveryTrackerPanel
+                      key={delivery.id}
+                      delivery={delivery}
+                      viewerRole="DONOR"
+                      onReload={() => loadDonations()}
+                    />
+                  ))}
                 </div>
               )}
             </SectionPanel>

@@ -13,6 +13,7 @@ import {
   registerUser,
   updateMyProfile,
 } from "../services/api.js";
+import { disconnectRealtimeSocket } from "../services/socket.js";
 
 const AuthContext = createContext(null);
 
@@ -69,6 +70,7 @@ export function AuthProvider({ children }) {
     try {
       await logoutUser();
     } finally {
+      disconnectRealtimeSocket();
       setUser(null);
     }
   }, []);

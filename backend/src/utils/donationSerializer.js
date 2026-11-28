@@ -113,5 +113,21 @@ export function serializeDonation(donation, { distanceKm = null } = {}) {
     dto.requests = donation.requests.map(serializeDonationRequest);
   }
 
+  if (donation.delivery) {
+    dto.deliverySummary = {
+      id: donation.delivery.id,
+      status: donation.delivery.status,
+      volunteerProfileId: donation.delivery.volunteerProfileId ?? null,
+      isSharingLocation: Boolean(donation.delivery.isSharingLocation),
+      estimatedDistanceKm: donation.delivery.estimatedDistanceKm ?? null,
+      estimatedArrivalAt: donation.delivery.estimatedArrivalAt ?? null,
+      assignedAt: donation.delivery.assignedAt ?? null,
+      pickedUpAt: donation.delivery.pickedUpAt ?? null,
+      inTransitAt: donation.delivery.inTransitAt ?? null,
+      deliveredAt: donation.delivery.deliveredAt ?? null,
+      cancelledAt: donation.delivery.cancelledAt ?? null,
+    };
+  }
+
   return dto;
 }

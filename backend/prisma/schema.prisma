@@ -62,11 +62,11 @@ enum RequestStatus {
 }
 
 enum DeliveryStatus {
-  ASSIGNED
-  EN_ROUTE_PICKUP
-  PICKED_UP
-  EN_ROUTE_DROPOFF
-  DELIVERED
+  ACCEPTED
+  VOLUNTEER_ASSIGNED
+  PICKUP_CONFIRMED
+  IN_TRANSIT
+  DELIVERY_CONFIRMED
   FAILED
   CANCELLED
 }
@@ -275,17 +275,42 @@ model DonationRequest {
 }
 
 model Delivery {
-  id                   String         @id @default(uuid())
-  donationId           String         @unique
-  donationRequestId    String         @unique
-  volunteerProfileId   String?
-  status               DeliveryStatus @default(ASSIGNED)
-  pickupChecklistNotes String?
-  pickedUpAt           DateTime?
-  deliveredAt          DateTime?
-  estimatedDistanceKm  Float?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  id                       String         @id @default(uuid())
+  donationId               String         @unique
+  donationRequestId        String         @unique
+  volunteerProfileId       String?
+  status                   DeliveryStatus @default(ACCEPTED)
+  deliveryNotes            String?
+  pickupChecklistNotes     String?
+  volunteerRequestedAt     DateTime       @default(now())
+  assignedAt               DateTime?
+  pickedUpAt               DateTime?
+  inTransitAt              DateTime?
+  deliveredAt              DateTime?
+  cancelledAt              DateTime?
+  estimatedDistanceKm      Float?
+  estimatedDurationSec     Int?
+  estimatedArrivalAt       DateTime?
+  routeProvider            String?
+  routeGeometry            Json?
+  isSharingLocation        Boolean        @default(false)
+  locationConsentGrantedAt DateTime?
+  locationSharingStoppedAt DateTime?
+  volunteerLatitude        Float?
+  volunteerLongitude       Float?
+  volunteerHeading         Float?
+  volunteerSpeedKmh        Float?
+  lastLocationAt           DateTime?
+  pickupTokenHash          String?        @unique
+  pickupTokenCiphertext    String?
+  pickupTokenIssuedAt      DateTime?
+  pickupTokenUsedAt        DateTime?
+  deliveryTokenHash        String?        @unique
+  deliveryTokenCiphertext  String?
+  deliveryTokenIssuedAt    DateTime?
+  deliveryTokenUsedAt      DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
 
   donation         Donation          @relation(fields: [donationId], references: [id], onDelete: Cascade)
   donationRequest  DonationRequest   @relation(fields: [donationRequestId], references: [id], onDelete: Cascade)

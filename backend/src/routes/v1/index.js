@@ -1,6 +1,7 @@
 import { Router } from "express";
 import adminRoutes from "./admin.routes.js";
 import authRoutes from "./auth.routes.js";
+import deliveryRoutes from "./delivery.routes.js";
 import donationRoutes from "./donation.routes.js";
 import healthRoutes from "./health.routes.js";
 import recommendationRoutes from "./recommendation.routes.js";
@@ -14,6 +15,7 @@ router.use("/health", healthRoutes);
 router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/donations", donationRoutes);
+router.use("/deliveries", deliveryRoutes);
 router.use("/recommendations", recommendationRoutes);
 router.use("/admin", adminRoutes);
 router.use("/", roleRoutes);
