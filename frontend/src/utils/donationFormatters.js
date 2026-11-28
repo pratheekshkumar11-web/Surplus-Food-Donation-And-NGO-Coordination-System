@@ -33,6 +33,28 @@ export const REQUEST_STATUS_META = {
   COMPLETED: { label: "Completed", variant: "forest" },
 };
 
+export const VERIFICATION_STATUS_META = {
+  PENDING: { label: "Pending Review", variant: "sage" },
+  VERIFIED: { label: "Verified", variant: "mint" },
+  REJECTED: { label: "Rejected", variant: "terracotta" },
+};
+
+export const REPORT_REASON_LABELS = {
+  FOOD_SAFETY_CONCERN: "Food Safety / Temperature Concern",
+  MISLEADING_DESCRIPTION: "Misleading Description or Quantity",
+  EXPIRED_OR_SPOILED: "Expired or Spoiled Items",
+  SUSPECTED_FRAUD: "Suspected Fraud / Misuse",
+  HYGIENE_ISSUE: "Packaging or Hygiene Issue",
+  OTHER: "Other Compliance Issue",
+};
+
+export const REPORT_STATUS_META = {
+  OPEN: { label: "Open", variant: "terracotta" },
+  UNDER_REVIEW: { label: "Under Review", variant: "sage" },
+  RESOLVED_VALID: { label: "Resolved (Valid)", variant: "forest" },
+  DISMISSED: { label: "Dismissed", variant: "neutral" },
+};
+
 export const DELIVERY_STATUS_META = {
   ACCEPTED: { label: "Accepted (Awaiting Volunteer)", variant: "mint" },
   VOLUNTEER_ASSIGNED: { label: "Volunteer Assigned", variant: "sage" },

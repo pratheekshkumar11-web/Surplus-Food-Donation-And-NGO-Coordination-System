@@ -283,3 +283,19 @@ export const respondToRequestSchema = z.object({
   action: z.enum(["ACCEPT", "REJECT"]),
   notes: z.string().trim().max(500).optional(),
 });
+
+export const createDonationReportSchema = z.object({
+  reason: z.enum([
+    "FOOD_SAFETY_CONCERN",
+    "MISLEADING_DESCRIPTION",
+    "EXPIRED_OR_SPOILED",
+    "SUSPECTED_FRAUD",
+    "HYGIENE_ISSUE",
+    "OTHER",
+  ]),
+  details: z
+    .string()
+    .trim()
+    .min(5, "Please describe the food safety or compliance concern (min 5 chars)")
+    .max(800, "Report details cannot exceed 800 characters"),
+});

@@ -152,3 +152,20 @@ export const respondToRequest = asyncHandler(async (req, res) => {
     data: { donation },
   });
 });
+
+/**
+ * POST /api/v1/donations/:id/report
+ */
+export const submitDonationReport = asyncHandler(async (req, res) => {
+  const report = await donationService.reportDonation(
+    req.user,
+    req.validated.params.id,
+    req.validated.body
+  );
+
+  return sendSuccess(res, {
+    statusCode: 201,
+    message: "Donation safety or compliance report submitted for admin review",
+    data: { report },
+  });
+});

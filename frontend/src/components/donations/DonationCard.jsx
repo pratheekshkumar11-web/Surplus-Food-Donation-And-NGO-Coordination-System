@@ -3,6 +3,7 @@ import {
   CATEGORY_LABELS,
   DONATION_STATUS_META,
   STORAGE_LABELS,
+  VERIFICATION_STATUS_META,
   formatDateTime,
 } from "../../utils/donationFormatters.js";
 import { Badge } from "../ui/Badge.jsx";
@@ -28,6 +29,9 @@ export default function DonationCard({ donation }) {
   const isUrgent =
     donation.urgencyLevel === "URGENT" &&
     (donation.status === "AVAILABLE" || donation.status === "REQUESTED");
+  const donorVerif =
+    VERIFICATION_STATUS_META[donation.donorProfile?.verificationStatus] ||
+    VERIFICATION_STATUS_META.PENDING;
 
   return (
     <Card
@@ -73,9 +77,25 @@ export default function DonationCard({ donation }) {
           {donation.title}
         </h3>
 
-        <p className="text-sm text-secondary">
-          {donation.donorProfile?.organizationName || "Verified Donor"}
-        </p>
+        <div className="row-between">
+          <p className="text-sm text-secondary">
+            {donation.donorProfile?.organizationName || "Food Donor"}
+          </p>
+          <Badge variant={donorVerif.variant}>
+            Donor: {donorVerif.label}
+          </Badge>
+        </div>
+
+        {(donation.allergens || donation.openReportCount > 0) && (
+          <div className="row-wrap">
+            {donation.allergens && (
+              <Badge variant="terracotta">Allergens: {donation.allergens}</Badge>
+            )}
+            {donation.openReportCount > 0 && (
+              <Badge variant="terracotta">Flagged for Review</Badge>
+            )}
+          </div>
+        )}
 
         <div className="stack-sm text-sm text-secondary" style={{ marginTop: "0.35rem" }}>
           <div className="row-wrap">

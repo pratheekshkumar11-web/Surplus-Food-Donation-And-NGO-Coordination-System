@@ -1,7 +1,16 @@
 import { Router } from "express";
 import {
+  getDashboardMetrics,
+  listAuditLogs,
+  listDeliveries,
+  listDonations,
+  listReports,
   listUsers,
+  listVerificationHistory,
+  listVerifications,
+  reviewReport,
   updateUserStatus,
+  verifyDonor,
   verifyNgo,
 } from "../../controllers/admin.controller.js";
 import {
@@ -10,18 +19,35 @@ import {
 } from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validate.middleware.js";
 import {
+  adminAuditLogsQuerySchema,
+  adminDeliveriesQuerySchema,
+  adminDonationsQuerySchema,
+  adminReportsQuerySchema,
+  adminReviewReportSchema,
   adminUpdateUserStatusSchema,
-  adminVerifyNgoSchema,
+  adminUsersQuerySchema,
+  adminVerificationHistoryQuerySchema,
+  adminVerificationsQuerySchema,
+  adminVerifyDecisionSchema,
+  donorProfileIdParamSchema,
   ngoProfileIdParamSchema,
+  reportIdParamSchema,
   userIdParamSchema,
-} from "../../validators/user.validator.js";
+} from "../../validators/admin.validator.js";
 
 const router = Router();
 
-// Strictly restrict all /api/v1/admin/* endpoints to ADMIN accounts.
+// Strictly restrict all /api/v1/admin/* endpoints to authenticated ADMIN accounts.
 router.use(authenticate, authorizeRoles("ADMIN"));
 
-router.get("/users", listUsers);
+router.get("/dashboard", getDashboardMetrics);
+
+router.get(
+  "/users",
+  validateRequest({ query: adminUsersQuerySchema }),
+  listUsers
+);
+
 router.patch(
   "/users/:id/status",
   validateRequest({
@@ -30,13 +56,68 @@ router.patch(
   }),
   updateUserStatus
 );
+
+router.get(
+  "/verifications",
+  validateRequest({ query: adminVerificationsQuerySchema }),
+  listVerifications
+);
+
+router.get(
+  "/verifications/history",
+  validateRequest({ query: adminVerificationHistoryQuerySchema }),
+  listVerificationHistory
+);
+
 router.patch(
   "/ngos/:ngoProfileId/verification",
   validateRequest({
     params: ngoProfileIdParamSchema,
-    body: adminVerifyNgoSchema,
+    body: adminVerifyDecisionSchema,
   }),
   verifyNgo
+);
+
+router.patch(
+  "/donors/:donorProfileId/verification",
+  validateRequest({
+    params: donorProfileIdParamSchema,
+    body: adminVerifyDecisionSchema,
+  }),
+  verifyDonor
+);
+
+router.get(
+  "/donations",
+  validateRequest({ query: adminDonationsQuerySchema }),
+  listDonations
+);
+
+router.get(
+  "/deliveries",
+  validateRequest({ query: adminDeliveriesQuerySchema }),
+  listDeliveries
+);
+
+router.get(
+  "/reports",
+  validateRequest({ query: adminReportsQuerySchema }),
+  listReports
+);
+
+router.patch(
+  "/reports/:reportId/review",
+  validateRequest({
+    params: reportIdParamSchema,
+    body: adminReviewReportSchema,
+  }),
+  reviewReport
+);
+
+router.get(
+  "/audit-logs",
+  validateRequest({ query: adminAuditLogsQuerySchema }),
+  listAuditLogs
 );
 
 export default router;

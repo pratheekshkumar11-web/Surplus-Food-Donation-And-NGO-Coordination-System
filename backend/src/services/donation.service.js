@@ -74,6 +74,15 @@ const DONATION_FULL_INCLUDE = {
       cancelledAt: true,
     },
   },
+  reports: {
+    where: {
+      status: { in: ["OPEN", "UNDER_REVIEW"] },
+    },
+    select: {
+      id: true,
+      status: true,
+    },
+  },
 };
 
 function haversineDistanceKm(lat1, lng1, lat2, lng2) {
@@ -102,6 +111,12 @@ export async function createDonation(user, input, validatedImage, db = prisma) {
   if (!user.donorProfile) {
     throw AppError.forbidden(
       "A Donor profile is required to publish food donations"
+    );
+  }
+
+  if (user.donorProfile.verificationStatus === "REJECTED") {
+    throw AppError.forbidden(
+      "Rejected donor accounts cannot publish new food donations"
     );
   }
 
@@ -953,4 +968,63 @@ export async function respondToDonationRequest(
 
   await safeRecalculateForDonation(donationId, db);
   return serializeDonation(result);
+}
+
+/**
+ * Allow any authenticated user to report a food safety or listing compliance concern
+ * on a donation for administrator review. Prevents duplicate active reports from the same user.
+ */
+export async function reportDonation(
+  user,
+  donationId,
+  { reason, details },
+  db = prisma
+) {
+  const donation = await db.donation.findUnique({
+    where: { id: donationId },
+    select: { id: true, title: true },
+  });
+
+  if (!donation) {
+    throw AppError.notFound("Donation listing not found");
+  }
+
+  const existingOpen = await db.donationReport.findFirst({
+    where: {
+      donationId,
+      reporterUserId: user.id,
+      status: { in: ["OPEN", "UNDER_REVIEW"] },
+    },
+  });
+
+  if (existingOpen) {
+    throw AppError.conflict(
+      "You already have an open safety or compliance report under review for this donation"
+    );
+  }
+
+  const report = await db.donationReport.create({
+    data: {
+      donationId,
+      reporterUserId: user.id,
+      reason,
+      details,
+      status: "OPEN",
+    },
+    include: {
+      donation: { select: { id: true, title: true, status: true } },
+      reporter: { select: { id: true, fullName: true, role: true } },
+    },
+  });
+
+  return {
+    id: report.id,
+    donationId: report.donationId,
+    reason: report.reason,
+    details: report.details,
+    status: report.status,
+    createdAt: report.createdAt,
+    donation: report.donation,
+    reporter: report.reporter,
+  };
 }

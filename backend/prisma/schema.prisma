@@ -86,6 +86,27 @@ enum RecommendationStatus {
   INVITED
 }
 
+enum VerificationTargetType {
+  NGO
+  DONOR
+}
+
+enum ReportReason {
+  FOOD_SAFETY_CONCERN
+  MISLEADING_DESCRIPTION
+  EXPIRED_OR_SPOILED
+  SUSPECTED_FRAUD
+  HYGIENE_ISSUE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED_VALID
+  DISMISSED
+}
+
 model User {
   id            String        @id @default(uuid())
   fullName      String
@@ -100,11 +121,15 @@ model User {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  donorProfile     DonorProfile?
-  ngoProfile       NGOProfile?
-  volunteerProfile VolunteerProfile?
-  notifications    Notification[]
-  revokedTokens    RevokedToken[]
+  donorProfile        DonorProfile?
+  ngoProfile          NGOProfile?
+  volunteerProfile    VolunteerProfile?
+  notifications       Notification[]
+  revokedTokens       RevokedToken[]
+  verificationReviews VerificationHistory[] @relation("VerificationReviewer")
+  filedReports        DonationReport[]      @relation("ReportReporter")
+  reviewedReports     DonationReport[]      @relation("ReportReviewer")
+  auditLogs           AuditLog[]            @relation("AuditActor")
 
   @@index([role])
   @@index([accountStatus])
@@ -124,21 +149,27 @@ model RevokedToken {
 }
 
 model DonorProfile {
-  id               String   @id @default(uuid())
-  userId           String   @unique
-  organizationName String
-  donorType        String   @default("Food Donor")
-  address          String
-  neighborhood     String?
-  city             String?
-  latitude         Float?
-  longitude        Float?
-  fssaiOrLicenseId String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  organizationName   String
+  donorType          String             @default("Food Donor")
+  address            String
+  neighborhood       String?
+  city               String?
+  latitude           Float?
+  longitude          Float?
+  fssaiOrLicenseId   String?
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  verificationNotes  String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  donations Donation[]
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  donations           Donation[]
+  verificationHistory VerificationHistory[]
+
+  @@index([verificationStatus])
 }
 
 model NGOProfile {
@@ -149,6 +180,7 @@ model NGOProfile {
   registrationNumber     String?            @unique
   verificationStatus     VerificationStatus @default(PENDING)
   verifiedAt             DateTime?
+  verificationNotes      String?
   dailyMealCapacity      Int?
   hasColdStorage         Boolean            @default(false)
   preferredCategories    FoodCategory[]     @default([])
@@ -163,9 +195,10 @@ model NGOProfile {
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @updatedAt
 
-  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  donationRequests DonationRequest[]
-  recommendations  MatchRecommendation[]
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  donationRequests    DonationRequest[]
+  recommendations     MatchRecommendation[]
+  verificationHistory VerificationHistory[]
 
   @@index([verificationStatus])
 }
@@ -225,6 +258,7 @@ model Donation {
   requests        DonationRequest[]
   delivery        Delivery?
   recommendations MatchRecommendation[]
+  reports         DonationReport[]
 
   @@index([status, expiresAt])
   @@index([donorProfileId])
@@ -335,4 +369,64 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt])
+}
+
+model VerificationHistory {
+  id               String                 @id @default(uuid())
+  targetType       VerificationTargetType
+  ngoProfileId     String?
+  donorProfileId   String?
+  previousStatus   VerificationStatus
+  newStatus        VerificationStatus
+  notes            String?
+  reviewedByUserId String
+  createdAt        DateTime               @default(now())
+
+  ngoProfile   NGOProfile?   @relation(fields: [ngoProfileId], references: [id], onDelete: Cascade)
+  donorProfile DonorProfile? @relation(fields: [donorProfileId], references: [id], onDelete: Cascade)
+  reviewedBy   User          @relation("VerificationReviewer", fields: [reviewedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, createdAt])
+  @@index([ngoProfileId, createdAt])
+  @@index([donorProfileId, createdAt])
+}
+
+model DonationReport {
+  id               String       @id @default(uuid())
+  donationId       String
+  reporterUserId   String
+  reason           ReportReason
+  details          String
+  status           ReportStatus @default(OPEN)
+  resolutionNotes  String?
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  donation   Donation @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  reporter   User     @relation("ReportReporter", fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("ReportReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([donationId])
+  @@index([reporterUserId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String
+  action      String
+  entityType  String
+  entityId    String
+  summary     String
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([entityType, entityId])
 }

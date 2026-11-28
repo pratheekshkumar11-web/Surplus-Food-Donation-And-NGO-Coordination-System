@@ -11,13 +11,15 @@ import {
   MapPinIcon,
   PackageIcon,
 } from "../components/ui/Icons.jsx";
-import { Input, Textarea } from "../components/ui/Input.jsx";
+import { Input, Select, Textarea } from "../components/ui/Input.jsx";
+import Modal from "../components/ui/Modal.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import PublicLayout from "../layouts/PublicLayout.jsx";
 import {
   fetchDeliveryById,
   fetchDonationById,
+  reportDonation,
   requestDonation,
   resolveAssetUrl,
   respondToDonationRequest,
@@ -25,9 +27,11 @@ import {
 import {
   CATEGORY_LABELS,
   DONATION_STATUS_META,
+  REPORT_REASON_LABELS,
   REQUEST_STATUS_META,
   SAFETY_CHECKLIST_LABELS,
   STORAGE_LABELS,
+  VERIFICATION_STATUS_META,
   formatDateTime,
 } from "../utils/donationFormatters.js";
 
@@ -45,6 +49,13 @@ export default function DonationDetailsPage() {
   const [reqError, setReqError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [busyRequestId, setBusyRequestId] = useState("");
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("FOOD_SAFETY_CONCERN");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportError, setReportError] = useState("");
+  const [reportNotice, setReportNotice] = useState("");
+  const [isReporting, setIsReporting] = useState(false);
 
   const loadDetails = useCallback(
     async (signal) => {
@@ -133,6 +144,34 @@ export default function DonationDetailsPage() {
     }
   };
 
+  const handleSubmitReport = async (event) => {
+    event.preventDefault();
+    if (!donation) return;
+    if (reportDetails.trim().length < 5) {
+      setReportError("Please provide at least 5 characters describing the concern.");
+      return;
+    }
+
+    setIsReporting(true);
+    setReportError("");
+    try {
+      await reportDonation(donation.id, {
+        reason: reportReason,
+        details: reportDetails.trim(),
+      });
+      setReportNotice(
+        "Safety or compliance report submitted for administrator review."
+      );
+      setReportDetails("");
+      setReportOpen(false);
+      await loadDetails();
+    } catch (err) {
+      setReportError(err.message || "Unable to submit donation report.");
+    } finally {
+      setIsReporting(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <PublicLayout>
@@ -193,27 +232,58 @@ export default function DonationDetailsPage() {
     user?.donorProfile?.id === donation.donorProfileId;
   const isNgo = isAuthenticated && user?.role === "NGO";
 
+  const donorVerif =
+    VERIFICATION_STATUS_META[donation.donorProfile?.verificationStatus] ||
+    VERIFICATION_STATUS_META.PENDING;
+
   return (
     <PublicLayout>
       <PageContainer size="lg">
-        <div style={{ marginBottom: "1rem" }}>
+        <div className="row-between" style={{ marginBottom: "1rem" }}>
           <Button variant="ghost" size="sm" to="/donations">
             <ArrowLeftIcon size={15} />
             Back to Listings
           </Button>
+          {isAuthenticated && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setReportError("");
+                setReportOpen(true);
+              }}
+            >
+              Report Safety / Listing Concern
+            </Button>
+          )}
         </div>
+
+        {reportNotice && (
+          <div className="alert-banner" role="status" style={{ marginBottom: "1rem" }}>
+            <strong className="text-sm">Report Logged</strong>
+            <p className="text-sm text-secondary">{reportNotice}</p>
+          </div>
+        )}
 
         <PageHeader
           eyebrow={`${CATEGORY_LABELS[donation.category] || donation.category} • ID ${donation.id}`}
           title={donation.title}
           subtitle={`Donor: ${
-            donation.donorProfile?.organizationName || "Verified Donor"
+            donation.donorProfile?.organizationName || "Food Donor"
           } (Donor ID: ${donation.donorProfileId})`}
           actions={
             <div className="row-wrap">
               <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+              <Badge variant={donorVerif.variant}>
+                Donor: {donorVerif.label}
+              </Badge>
               {donation.urgencyLevel === "URGENT" && isOpen && (
                 <Badge variant="terracotta">Expiring Soon</Badge>
+              )}
+              {donation.openReportCount > 0 && (
+                <Badge variant="terracotta">
+                  {donation.openReportCount} Report Under Review
+                </Badge>
               )}
             </div>
           }
@@ -368,6 +438,29 @@ export default function DonationDetailsPage() {
                     </div>
                   );
                 })}
+                {Array.isArray(donation.foodSafetyWarnings) &&
+                  donation.foodSafetyWarnings.length > 0 && (
+                    <div className="stack-sm" style={{ marginTop: "0.5rem" }}>
+                      <span className="text-xs text-muted">
+                        Food Safety Notices &amp; Handling Warnings
+                      </span>
+                      {donation.foodSafetyWarnings.map((warning) => (
+                        <div
+                          key={warning.code}
+                          className={
+                            warning.severity === "danger" ||
+                            warning.severity === "warning"
+                              ? "alert-banner alert-banner--terracotta"
+                              : "alert-banner"
+                          }
+                        >
+                          <p className="text-xs text-secondary">
+                            {warning.message}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 <p className="text-xs text-muted" style={{ marginTop: "0.25rem" }}>
                   {donation.safetyDisclaimer}
                 </p>
@@ -601,6 +694,56 @@ export default function DonationDetailsPage() {
             />
           </div>
         )}
+
+        <Modal
+          isOpen={reportOpen}
+          onClose={() => setReportOpen(false)}
+          title="Report Food Safety or Listing Concern"
+          subtitle={donation.title}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setReportOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="report-donation-form"
+                variant="terracotta"
+                disabled={isReporting}
+              >
+                {isReporting ? "Submitting Report..." : "Submit Report"}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="report-donation-form"
+            onSubmit={handleSubmitReport}
+            className="form-stack"
+          >
+            {reportError && (
+              <div className="alert-banner alert-banner--terracotta" role="alert">
+                <p className="text-sm text-secondary">{reportError}</p>
+              </div>
+            )}
+            <Select
+              label="Concern Category"
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              options={Object.entries(REPORT_REASON_LABELS).map(
+                ([value, label]) => ({ value, label })
+              )}
+            />
+            <Textarea
+              label="Details for Administrator Review"
+              required
+              rows={3}
+              placeholder="Describe temperature issue, packaging concern, expired batch, or inaccurate description."
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+            />
+          </form>
+        </Modal>
       </PageContainer>
     </PublicLayout>
   );

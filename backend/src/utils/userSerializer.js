@@ -31,6 +31,9 @@ export function serializeUser(user) {
       latitude: user.donorProfile.latitude ?? null,
       longitude: user.donorProfile.longitude ?? null,
       fssaiOrLicenseId: user.donorProfile.fssaiOrLicenseId ?? null,
+      verificationStatus: user.donorProfile.verificationStatus ?? "PENDING",
+      verifiedAt: user.donorProfile.verifiedAt ?? null,
+      verificationNotes: user.donorProfile.verificationNotes ?? null,
     };
   }
 
@@ -42,6 +45,7 @@ export function serializeUser(user) {
       registrationNumber: user.ngoProfile.registrationNumber ?? null,
       verificationStatus: user.ngoProfile.verificationStatus,
       verifiedAt: user.ngoProfile.verifiedAt ?? null,
+      verificationNotes: user.ngoProfile.verificationNotes ?? null,
       dailyMealCapacity: user.ngoProfile.dailyMealCapacity ?? null,
       hasColdStorage: user.ngoProfile.hasColdStorage,
       preferredCategories: user.ngoProfile.preferredCategories ?? [],

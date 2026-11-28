@@ -272,3 +272,77 @@ export async function confirmDeliveryDropoffQr(deliveryId, payload) {
     body: payload,
   });
 }
+
+export async function reportDonation(donationId, payload) {
+  return apiRequest(`/donations/${donationId}/report`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function fetchAdminDashboard(signal) {
+  return apiRequest("/admin/dashboard", { signal });
+}
+
+export async function fetchAdminUsers(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/users${qs}`, { signal });
+}
+
+export async function updateAdminUserStatus(userId, payload) {
+  return apiRequest(`/admin/users/${userId}/status`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function fetchAdminVerifications(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/verifications${qs}`, { signal });
+}
+
+export async function fetchAdminVerificationHistory(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/verifications/history${qs}`, { signal });
+}
+
+export async function verifyAdminNgo(ngoProfileId, payload) {
+  return apiRequest(`/admin/ngos/${ngoProfileId}/verification`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function verifyAdminDonor(donorProfileId, payload) {
+  return apiRequest(`/admin/donors/${donorProfileId}/verification`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function fetchAdminDonations(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/donations${qs}`, { signal });
+}
+
+export async function fetchAdminDeliveries(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/deliveries${qs}`, { signal });
+}
+
+export async function fetchAdminReports(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/reports${qs}`, { signal });
+}
+
+export async function reviewAdminReport(reportId, payload) {
+  return apiRequest(`/admin/reports/${reportId}/review`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function fetchAdminAuditLogs(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/admin/audit-logs${qs}`, { signal });
+}

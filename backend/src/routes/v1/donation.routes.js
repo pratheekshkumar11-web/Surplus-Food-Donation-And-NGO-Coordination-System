@@ -8,6 +8,7 @@ import {
   getMyNgoRequests,
   requestDonation,
   respondToRequest,
+  submitDonationReport,
   updateDonation,
 } from "../../controllers/donation.controller.js";
 import {
@@ -19,6 +20,7 @@ import { handleOptionalDonationImageUpload } from "../../middleware/upload.middl
 import { validateRequest } from "../../middleware/validate.middleware.js";
 import {
   browseDonationsQuerySchema,
+  createDonationReportSchema,
   createDonationRequestSchema,
   createDonationSchema,
   donationAndRequestParamSchema,
@@ -113,6 +115,17 @@ router.patch(
     body: respondToRequestSchema,
   }),
   respondToRequest
+);
+
+// Authenticated users can report unsafe or suspicious donations for admin review
+router.post(
+  "/:id/report",
+  authenticate,
+  validateRequest({
+    params: donationIdParamSchema,
+    body: createDonationReportSchema,
+  }),
+  submitDonationReport
 );
 
 export default router;

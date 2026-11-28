@@ -361,8 +361,54 @@ export default function SettingsPage() {
                   )}
                 </div>
 
+                {user.role === "DONOR" && user.donorProfile && (
+                  <div className="alert-banner">
+                    <div className="row-between">
+                      <strong className="text-sm">Donor Verification Status</strong>
+                      <Badge
+                        variant={
+                          user.donorProfile.verificationStatus === "VERIFIED"
+                            ? "mint"
+                            : user.donorProfile.verificationStatus === "REJECTED"
+                              ? "terracotta"
+                              : "sage"
+                        }
+                      >
+                        {user.donorProfile.verificationStatus || "PENDING"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-secondary">
+                      {user.donorProfile.verificationNotes
+                        ? `Admin note: ${user.donorProfile.verificationNotes}`
+                        : "Verification status is managed exclusively by platform administrators."}
+                    </p>
+                  </div>
+                )}
+
                 {user.role === "NGO" && (
                   <>
+                    <div className="alert-banner">
+                      <div className="row-between">
+                        <strong className="text-sm">NGO Verification Status</strong>
+                        <Badge
+                          variant={
+                            user.ngoProfile?.verificationStatus === "VERIFIED"
+                              ? "mint"
+                              : user.ngoProfile?.verificationStatus === "REJECTED"
+                                ? "terracotta"
+                                : "sage"
+                          }
+                        >
+                          {user.ngoProfile?.verificationStatus || "PENDING"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-secondary">
+                        {user.ngoProfile?.verificationNotes
+                          ? `Admin note: ${user.ngoProfile.verificationNotes}`
+                          : "Only platform administrators can approve or update NGO verification status."}
+                      </p>
+                    </div>
+
                     <div className="form-grid-2">
                       <Input
                         label="Contact Person"
