@@ -10,6 +10,7 @@ import {
   MenuIcon,
 } from "../ui/Icons.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
+import NotificationCenter from "../notifications/NotificationCenter.jsx";
 
 const DASHBOARD_LINKS = [
   {
@@ -160,6 +161,7 @@ export default function Navbar() {
         </nav>
 
         <div className="navbar__controls">
+          <NotificationCenter />
           <ThemeToggle />
 
           <div className="navbar__auth-actions">

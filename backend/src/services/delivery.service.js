@@ -13,6 +13,10 @@ import {
   generateQrTokenBundle,
   verifyQrSubmission,
 } from "../utils/qrToken.js";
+import {
+  broadcastPersistedNotifications,
+  createNotificationsInTx,
+} from "./notification.service.js";
 import { calculateDeliveryRoute } from "./routing.service.js";
 
 export const DELIVERY_FULL_INCLUDE = {
@@ -372,6 +376,7 @@ export async function acceptDeliveryTask(
     deliveryId,
     purpose: "DELIVERY",
   });
+  let createdNotifs = [];
 
   const assigned = await db.$transaction(async (tx) => {
     const existing = await tx.delivery.findUnique({
@@ -440,40 +445,38 @@ export async function acceptDeliveryTask(
       },
     });
 
-    if (tx.notification?.createMany) {
-      const notifications = [
-        existing.donation?.donorProfile?.userId
-          ? {
-              userId: existing.donation.donorProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Volunteer Assigned for Pickup",
-              message: `${user.fullName} accepted pickup for "${existing.donation.title}". Your pickup QR code is ready.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-        existing.donationRequest?.ngoProfile?.userId
-          ? {
-              userId: existing.donationRequest.ngoProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Volunteer Assigned to Your Donation",
-              message: `${user.fullName} accepted delivery of "${existing.donation.title}". Your delivery confirmation QR code is ready.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-      ].filter(Boolean);
+    const notifications = [
+      existing.donation?.donorProfile?.userId
+        ? {
+            userId: existing.donation.donorProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Volunteer Assigned for Pickup",
+            message: `${user.fullName} accepted pickup for "${existing.donation.title}". Your pickup QR code is ready.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+      existing.donationRequest?.ngoProfile?.userId
+        ? {
+            userId: existing.donationRequest.ngoProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Volunteer Assigned to Your Donation",
+            message: `${user.fullName} accepted delivery of "${existing.donation.title}". Your delivery confirmation QR code is ready.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+    ].filter(Boolean);
 
-      if (notifications.length > 0) {
-        await tx.notification.createMany({ data: notifications });
-      }
-    }
+    createdNotifs = await createNotificationsInTx(tx, notifications);
 
     return tx.delivery.findUnique({
       where: { id: deliveryId },
       include: DELIVERY_FULL_INCLUDE,
     });
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   const { delivery: withRoute } = await computeAndPersistRoute(
     assigned,
@@ -836,6 +839,7 @@ export async function confirmPickupWithQr(
   });
 
   const now = new Date();
+  let createdNotifs = [];
 
   const updated = await db.$transaction(async (tx) => {
     const confirmed = await tx.delivery.updateMany({
@@ -866,40 +870,38 @@ export async function confirmPickupWithQr(
       data: { status: "PICKED_UP" },
     });
 
-    if (tx.notification?.createMany) {
-      const notifications = [
-        existing.donation?.donorProfile?.userId
-          ? {
-              userId: existing.donation.donorProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Pickup Confirmed via QR",
-              message: `${user.fullName} verified pickup for "${existing.donation.title}" using your single-use QR code.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-        existing.donationRequest?.ngoProfile?.userId
-          ? {
-              userId: existing.donationRequest.ngoProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Food Picked Up by Volunteer",
-              message: `${user.fullName} picked up "${existing.donation.title}" from the donor.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-      ].filter(Boolean);
+    const notifications = [
+      existing.donation?.donorProfile?.userId
+        ? {
+            userId: existing.donation.donorProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Pickup Confirmed via QR",
+            message: `${user.fullName} verified pickup for "${existing.donation.title}" using your single-use QR code.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+      existing.donationRequest?.ngoProfile?.userId
+        ? {
+            userId: existing.donationRequest.ngoProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Pickup Confirmed",
+            message: `${user.fullName} picked up "${existing.donation.title}" from the donor.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+    ].filter(Boolean);
 
-      if (notifications.length > 0) {
-        await tx.notification.createMany({ data: notifications });
-      }
-    }
+    createdNotifs = await createNotificationsInTx(tx, notifications);
 
     return tx.delivery.findUnique({
       where: { id: deliveryId },
       include: DELIVERY_FULL_INCLUDE,
     });
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   const { delivery: withRoute } = await computeAndPersistRoute(
     updated,
@@ -947,6 +949,7 @@ export async function startDeliveryTransit(
   }
 
   const now = new Date();
+  let createdNotifs = [];
 
   const updated = await db.$transaction(async (tx) => {
     const moved = await tx.delivery.updateMany({
@@ -972,40 +975,38 @@ export async function startDeliveryTransit(
       data: { status: "IN_TRANSIT" },
     });
 
-    if (tx.notification?.createMany) {
-      const notifications = [
-        existing.donation?.donorProfile?.userId
-          ? {
-              userId: existing.donation.donorProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Donation In Transit",
-              message: `${user.fullName} is now in transit to ${existing.donationRequest?.ngoProfile?.organizationName || "the NGO"} with "${existing.donation.title}".`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-        existing.donationRequest?.ngoProfile?.userId
-          ? {
-              userId: existing.donationRequest.ngoProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Volunteer En Route to Your NGO",
-              message: `${user.fullName} is in transit with "${existing.donation.title}". Have your delivery QR code ready.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-      ].filter(Boolean);
+    const notifications = [
+      existing.donation?.donorProfile?.userId
+        ? {
+            userId: existing.donation.donorProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Delivery Started (In Transit)",
+            message: `${user.fullName} is now in transit to ${existing.donationRequest?.ngoProfile?.organizationName || "the NGO"} with "${existing.donation.title}".`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+      existing.donationRequest?.ngoProfile?.userId
+        ? {
+            userId: existing.donationRequest.ngoProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Delivery Started",
+            message: `${user.fullName} started transit with "${existing.donation.title}". Have your delivery QR code ready.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+    ].filter(Boolean);
 
-      if (notifications.length > 0) {
-        await tx.notification.createMany({ data: notifications });
-      }
-    }
+    createdNotifs = await createNotificationsInTx(tx, notifications);
 
     return tx.delivery.findUnique({
       where: { id: deliveryId },
       include: DELIVERY_FULL_INCLUDE,
     });
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   const { delivery: withRoute } = await computeAndPersistRoute(
     updated,
@@ -1067,6 +1068,7 @@ export async function confirmDeliveryWithQr(
   });
 
   const now = new Date();
+  let createdNotifs = [];
 
   const updated = await db.$transaction(async (tx) => {
     const completed = await tx.delivery.updateMany({
@@ -1118,40 +1120,38 @@ export async function confirmDeliveryWithQr(
       });
     }
 
-    if (tx.notification?.createMany) {
-      const notifications = [
-        existing.donation?.donorProfile?.userId
-          ? {
-              userId: existing.donation.donorProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Donation Delivered & Confirmed",
-              message: `"${existing.donation.title}" has been delivered to ${existing.donationRequest?.ngoProfile?.organizationName || "the NGO"} and QR-confirmed.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-        existing.donationRequest?.ngoProfile?.userId
-          ? {
-              userId: existing.donationRequest.ngoProfile.userId,
-              type: "DELIVERY_STATUS",
-              title: "Delivery Completed via QR",
-              message: `Delivery of "${existing.donation.title}" is confirmed complete. Live courier location sharing has ended.`,
-              referenceType: "DELIVERY",
-              referenceId: deliveryId,
-            }
-          : null,
-      ].filter(Boolean);
+    const notifications = [
+      existing.donation?.donorProfile?.userId
+        ? {
+            userId: existing.donation.donorProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Delivery Completed",
+            message: `"${existing.donation.title}" has been delivered to ${existing.donationRequest?.ngoProfile?.organizationName || "the NGO"} and QR-confirmed.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+      existing.donationRequest?.ngoProfile?.userId
+        ? {
+            userId: existing.donationRequest.ngoProfile.userId,
+            type: "DELIVERY_STATUS",
+            title: "Delivery Completed",
+            message: `Delivery of "${existing.donation.title}" is confirmed complete. Live courier location sharing has ended.`,
+            referenceType: "DELIVERY",
+            referenceId: deliveryId,
+          }
+        : null,
+    ].filter(Boolean);
 
-      if (notifications.length > 0) {
-        await tx.notification.createMany({ data: notifications });
-      }
-    }
+    createdNotifs = await createNotificationsInTx(tx, notifications);
 
     return tx.delivery.findUnique({
       where: { id: deliveryId },
       include: DELIVERY_FULL_INCLUDE,
     });
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   emitDeliveryEvent(deliveryId, "delivery:location_stopped", {
     deliveryId,

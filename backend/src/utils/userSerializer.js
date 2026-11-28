@@ -2,6 +2,8 @@
  * Explicitly construct public/private user DTOs using allow-lists so
  * passwordHash and tokenVersion are never exposed in API responses.
  */
+import { normalizeNotificationPreferences } from "../services/notification.service.js";
+
 export function serializeUser(user) {
   if (!user) {
     return null;
@@ -15,6 +17,9 @@ export function serializeUser(user) {
     role: user.role,
     accountStatus: user.accountStatus,
     isActive: user.isActive,
+    notificationPreferences: normalizeNotificationPreferences(
+      user.notificationPreferences
+    ),
     lastLoginAt: user.lastLoginAt ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,

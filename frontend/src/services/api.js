@@ -346,3 +346,39 @@ export async function fetchAdminAuditLogs(filters = {}, signal) {
   const qs = buildQueryString(filters);
   return apiRequest(`/admin/audit-logs${qs}`, { signal });
 }
+
+export async function fetchNotifications(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/notifications${qs}`, { signal });
+}
+
+export async function fetchUnreadNotificationCount(signal) {
+  return apiRequest("/notifications/unread-count", { signal });
+}
+
+export async function markNotificationRead(notificationId) {
+  return apiRequest(`/notifications/${notificationId}/read`, {
+    method: "PATCH",
+  });
+}
+
+export async function markAllNotificationsRead() {
+  return apiRequest("/notifications/read-all", {
+    method: "POST",
+  });
+}
+
+export async function fetchNotificationPreferences(signal) {
+  return apiRequest("/notifications/preferences", { signal });
+}
+
+export async function updateNotificationPreferences(preferences) {
+  return apiRequest("/notifications/preferences", {
+    method: "PATCH",
+    body: preferences,
+  });
+}
+
+export async function fetchImpactAnalytics(signal) {
+  return apiRequest("/analytics/impact", { signal });
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ImpactAnalyticsPanel from "../components/analytics/ImpactAnalyticsPanel.jsx";
 import {
   MetricGrid,
   SectionPanel,
@@ -12,7 +13,6 @@ import { Card } from "../components/ui/Card.jsx";
 import { Checkbox, Input, Select } from "../components/ui/Input.jsx";
 import Modal from "../components/ui/Modal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { MOCK_DONOR_DASHBOARD } from "../data/mockData.js";
 import DashboardLayout from "../layouts/DashboardLayout.jsx";
 import {
   acceptRecommendation,
@@ -41,10 +41,12 @@ const CANCELLABLE_STATUSES = new Set([
 
 const NAV_ITEMS = [
   { label: "Overview", href: "#overview" },
+  { label: "Impact Analytics", href: "#donor-impact" },
   { label: "Recommended NGOs", href: "#recommended-ngos" },
   { label: "My Donations", href: "#my-donations" },
   { label: "NGO Requests", href: "#incoming-requests" },
   { label: "Live Deliveries", href: "#delivery-tracking" },
+  { label: "Recent Activity", href: "#recent-activity" },
 ];
 
 export default function DonorDashboardPage() {
@@ -210,15 +212,16 @@ export default function DonorDashboardPage() {
   const filteredDonations = useMemo(() => {
     if (statusTab === "ACTIVE") {
       return donations.filter((d) =>
-        [
-          "AVAILABLE",
-          "REQUESTED",
-          "ACCEPTED",
-          "ASSIGNED",
-          "PICKED_UP",
-          "IN_TRANSIT",
-        ].includes(d.status)
+        ["AVAILABLE", "REQUESTED"].includes(d.status)
       );
+    }
+    if (statusTab === "ACCEPTED") {
+      return donations.filter((d) =>
+        ["ACCEPTED", "ASSIGNED", "PICKED_UP", "IN_TRANSIT"].includes(d.status)
+      );
+    }
+    if (statusTab === "COMPLETED") {
+      return donations.filter((d) => d.status === "DELIVERED");
     }
     if (statusTab === "HISTORY") {
       return donations.filter((d) =>
@@ -227,6 +230,46 @@ export default function DonorDashboardPage() {
     }
     return donations;
   }, [donations, statusTab]);
+
+  const recentActivity = useMemo(() => {
+    const events = [];
+    for (const d of donations) {
+      events.push({
+        id: `don-${d.id}`,
+        at: d.updatedAt || d.createdAt,
+        title: `Donation "${d.title}" (${d.status})`,
+        detail: `${d.quantity} ${d.quantityUnit} • Expires ${formatDateTime(
+          d.expiresAt
+        )}`,
+        variant: DONATION_STATUS_META[d.status]?.variant || "neutral",
+      });
+      for (const req of d.requests || []) {
+        events.push({
+          id: `req-${req.id}`,
+          at: req.respondedAt || req.createdAt,
+          title: `NGO Request: ${req.ngoProfile?.organizationName || "NGO"} (${
+            req.status
+          })`,
+          detail: `${req.requestedQuantity} ${d.quantityUnit} of "${d.title}"`,
+          variant: REQUEST_STATUS_META[req.status]?.variant || "neutral",
+        });
+      }
+    }
+    for (const deliv of deliveries) {
+      events.push({
+        id: `deliv-${deliv.id}`,
+        at: deliv.updatedAt || deliv.createdAt,
+        title: `Delivery "${deliv.donation?.title || "Batch"}" (${deliv.status})`,
+        detail: deliv.volunteer?.fullName
+          ? `Courier: ${deliv.volunteer.fullName}`
+          : "Awaiting volunteer assignment",
+        variant: deliv.status === "DELIVERY_CONFIRMED" ? "forest" : "sage",
+      });
+    }
+    return events
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .slice(0, 10);
+  }, [donations, deliveries]);
 
   const allIncomingRequests = useMemo(() => {
     return donations.flatMap((donation) =>
@@ -333,8 +376,8 @@ export default function DonorDashboardPage() {
     <DashboardLayout
       role="donor"
       roleLabel="Food Donor"
-      userName={MOCK_DONOR_DASHBOARD.profile.userName}
-      organization={MOCK_DONOR_DASHBOARD.profile.organization}
+      userName={user?.fullName || "Donor Workspace"}
+      organization={user?.donorProfile?.organizationName || "Food Donor Organization"}
       navItems={NAV_ITEMS}
       isLiveData={isDonorSession}
       actions={
@@ -506,8 +549,10 @@ export default function DonorDashboardPage() {
                 <div className="row-wrap">
                   {[
                     { key: "ALL", label: "All" },
-                    { key: "ACTIVE", label: "Active" },
-                    { key: "HISTORY", label: "History" },
+                    { key: "ACTIVE", label: "Active Open" },
+                    { key: "ACCEPTED", label: "Accepted / Transit" },
+                    { key: "COMPLETED", label: "Completed" },
+                    { key: "HISTORY", label: "All Past" },
                   ].map((tab) => (
                     <Button
                       key={tab.key}
@@ -779,6 +824,42 @@ export default function DonorDashboardPage() {
                 </div>
               )}
             </SectionPanel>
+          </section>
+
+          <section id="recent-activity">
+            <SectionPanel
+              title="Recent Activity"
+              subtitle="Chronological log of your surplus donations, incoming NGO requests, acceptances, and delivery updates."
+            >
+              {recentActivity.length === 0 ? (
+                <p className="text-sm text-secondary">
+                  No donor activity recorded yet. Publish a surplus batch to get started.
+                </p>
+              ) : (
+                <div className="activity-list">
+                  {recentActivity.map((act) => (
+                    <div key={act.id} className="activity-item">
+                      <div className="row-between">
+                        <strong className="text-sm">{act.title}</strong>
+                        <span className="text-xs text-muted">
+                          {formatDateTime(act.at)}
+                        </span>
+                      </div>
+                      <div className="row-between">
+                        <span className="text-xs text-secondary">
+                          {act.detail}
+                        </span>
+                        <Badge variant={act.variant}>Logged</Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SectionPanel>
+          </section>
+
+          <section id="donor-impact">
+            <ImpactAnalyticsPanel title="Donor &amp; Platform Impact Analytics" />
           </section>
 
           <DonationFormModal

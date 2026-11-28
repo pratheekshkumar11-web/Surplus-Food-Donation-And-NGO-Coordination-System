@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
+import ImpactAnalyticsPanel from "../components/analytics/ImpactAnalyticsPanel.jsx";
 import DonationCard from "../components/donations/DonationCard.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import { ArrowRightIcon } from "../components/ui/Icons.jsx";
 import { PageContainer } from "../components/ui/PageContainer.jsx";
-import { MOCK_IMPACT_SUMMARY } from "../data/mockData.js";
 import PublicLayout from "../layouts/PublicLayout.jsx";
-import { fetchDonations } from "../services/api.js";
+import { fetchDonations, fetchImpactAnalytics } from "../services/api.js";
 
 const WORKFLOW_STEPS = [
   {
@@ -65,24 +65,36 @@ export default function LandingPage() {
   const [liveDonations, setLiveDonations] = useState([]);
   const [loadingDonations, setLoadingDonations] = useState(true);
   const [donationsError, setDonationsError] = useState("");
+  const [impact, setImpact] = useState(null);
+  const [loadingImpact, setLoadingImpact] = useState(true);
+  const [impactError, setImpactError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchDonations({}, controller.signal)
-      .then((res) => {
-        setLiveDonations((res?.data?.donations || []).slice(0, 3));
+    Promise.allSettled([
+      fetchDonations({}, controller.signal),
+      fetchImpactAnalytics(controller.signal),
+    ]).then(([donResult, impactResult]) => {
+      if (donResult.status === "fulfilled") {
+        setLiveDonations((donResult.value?.data?.donations || []).slice(0, 3));
         setDonationsError("");
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") {
-          setDonationsError(
-            err.message || "Backend live donation feed unavailable."
-          );
-        }
-      })
-      .finally(() => {
-        setLoadingDonations(false);
-      });
+      } else if (donResult.reason?.name !== "AbortError") {
+        setDonationsError(
+          donResult.reason?.message || "Backend live donation feed unavailable."
+        );
+      }
+      setLoadingDonations(false);
+
+      if (impactResult.status === "fulfilled") {
+        setImpact(impactResult.value?.data?.analytics?.platform || null);
+        setImpactError("");
+      } else if (impactResult.reason?.name !== "AbortError") {
+        setImpactError(
+          impactResult.reason?.message || "Backend impact metrics unavailable."
+        );
+      }
+      setLoadingImpact(false);
+    });
 
     return () => controller.abort();
   }, []);
@@ -122,37 +134,77 @@ export default function LandingPage() {
             <Card variant="elevated" className="stack-md">
               <div className="row-between">
                 <h2 style={{ fontSize: "1.2rem" }}>Rescue Overview</h2>
-                <Badge variant="neutral">Sample Metrics</Badge>
+                <Badge variant="mint">Live Database Metrics</Badge>
               </div>
 
-              <div className="grid-2" style={{ gap: "0.75rem" }}>
-                {MOCK_IMPACT_SUMMARY.map((item) => (
-                  <div
-                    key={item.label}
-                    style={{
-                      padding: "0.85rem",
-                      borderRadius: "var(--radius-md)",
-                      backgroundColor: "var(--bg-surface-subtle)",
-                    }}
-                  >
+              {loadingImpact ? (
+                <p className="text-sm text-muted">
+                  Calculating live statistics from PostgreSQL...
+                </p>
+              ) : impactError ? (
+                <div className="alert-banner alert-banner--terracotta">
+                  <strong className="text-sm">Backend Metrics Offline</strong>
+                  <p className="text-xs text-secondary">{impactError}</p>
+                </div>
+              ) : !impact ? (
+                <p className="text-sm text-secondary">
+                  No rescue statistics recorded yet.
+                </p>
+              ) : (
+                <div className="grid-2" style={{ gap: "0.75rem" }}>
+                  {[
+                    {
+                      label: "Total Food Donated",
+                      value: String(impact.totalFoodDonated),
+                      detail: "Portions/units listed",
+                    },
+                    {
+                      label: "Total Food Delivered",
+                      value: String(impact.totalFoodDelivered),
+                      detail: `${impact.completedDonations} completed rescues`,
+                    },
+                    {
+                      label: "Participating NGOs",
+                      value: String(impact.participatingNgos),
+                      detail: `${impact.verifiedNgos} verified active NGOs`,
+                    },
+                    {
+                      label: "Active Volunteers",
+                      value: String(impact.activeVolunteers),
+                      detail: `${impact.totalVolunteers} registered couriers`,
+                    },
+                  ].map((item) => (
                     <div
-                      className="font-editorial"
-                      style={{ fontSize: "1.55rem", lineHeight: 1.15 }}
+                      key={item.label}
+                      style={{
+                        padding: "0.85rem",
+                        borderRadius: "var(--radius-md)",
+                        backgroundColor: "var(--bg-surface-subtle)",
+                      }}
                     >
-                      {item.value}
+                      <div
+                        className="font-editorial"
+                        style={{ fontSize: "1.55rem", lineHeight: 1.15 }}
+                      >
+                        {item.value}
+                      </div>
+                      <div
+                        className="text-xs"
+                        style={{ fontWeight: 700, marginTop: "0.2rem" }}
+                      >
+                        {item.label}
+                      </div>
+                      <div className="text-xs text-muted">{item.detail}</div>
                     </div>
-                    <div
-                      className="text-xs"
-                      style={{ fontWeight: 700, marginTop: "0.2rem" }}
-                    >
-                      {item.label}
-                    </div>
-                    <div className="text-xs text-muted">{item.detail}</div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
+        </section>
+
+        <section className="section-band">
+          <ImpactAnalyticsPanel />
         </section>
 
         <section className="section-band" aria-labelledby="workflow-heading">

@@ -55,7 +55,7 @@ export default function PublicLayout({ children }) {
           </div>
 
           <div>
-            <p className="site-footer__heading">Role Dashboards (Mock)</p>
+            <p className="site-footer__heading">Role Workspaces</p>
             <ul className="site-footer__links">
               <li>
                 <Link to="/dashboard/donor">Donor Dashboard</Link>
@@ -74,8 +74,8 @@ export default function PublicLayout({ children }) {
         </div>
 
         <div className="site-footer__bottom">
-          <span>Phase 2 Frontend Design System &amp; Static Page Layouts</span>
-          <span>Sample data shown for UI preview; backend APIs not connected yet.</span>
+          <span>Surplus Food Donation &amp; NGO Coordination System</span>
+          <span>Live metrics computed directly from PostgreSQL records.</span>
         </div>
       </footer>
     </div>

@@ -1,5 +1,9 @@
 import { prisma } from "../config/database.js";
 import env from "../config/env.js";
+import {
+  broadcastPersistedNotifications,
+  createNotificationsInTx,
+} from "../services/notification.service.js";
 import { logger, redactSecrets } from "../utils/logger.js";
 
 let expiryTimer = null;
@@ -9,6 +13,8 @@ let expiryTimer = null;
  * pending NGO requests on those expired donations inside one transaction.
  */
 export async function expireOverdueDonations(db = prisma, now = new Date()) {
+  let createdNotifs = [];
+
   const result = await db.$transaction(async (tx) => {
     const overdue = await tx.donation.findMany({
       where: {
@@ -57,21 +63,19 @@ export async function expireOverdueDonations(db = prisma, now = new Date()) {
       });
     }
 
-    if (tx.notification?.createMany) {
-      const notifications = overdue
-        .filter((d) => d.donorProfile?.userId)
-        .map((d) => ({
-          userId: d.donorProfile.userId,
-          type: "EXPIRY_ALERT",
-          title: "Donation Expired",
-          message: `"${d.title}" reached its safe-consumption deadline and was automatically marked EXPIRED.`,
-          referenceType: "DONATION",
-          referenceId: d.id,
-        }));
+    const notificationEntries = overdue
+      .filter((d) => d.donorProfile?.userId)
+      .map((d) => ({
+        userId: d.donorProfile.userId,
+        type: "EXPIRY_ALERT",
+        title: "Donation Expired",
+        message: `"${d.title}" reached its safe-consumption deadline and was automatically marked EXPIRED.`,
+        referenceType: "DONATION",
+        referenceId: d.id,
+      }));
 
-      if (notifications.length > 0) {
-        await tx.notification.createMany({ data: notifications });
-      }
+    if (notificationEntries.length > 0) {
+      createdNotifs = await createNotificationsInTx(tx, notificationEntries);
     }
 
     return {
@@ -79,6 +83,10 @@ export async function expireOverdueDonations(db = prisma, now = new Date()) {
       cancelledRequestsCount: updatedRequests.count,
     };
   });
+
+  if (createdNotifs.length > 0) {
+    await broadcastPersistedNotifications(createdNotifs, db);
+  }
 
   if (result.expiredCount > 0) {
     logger.info("Expired overdue surplus donations", result);
@@ -88,7 +96,102 @@ export async function expireOverdueDonations(db = prisma, now = new Date()) {
 }
 
 /**
- * Start the periodic expiry sweep scheduler cleanly.
+ * Notify owning Donors and requesting NGOs once when an open donation is
+ * approaching its safe-consumption expiry deadline within warningMinutes.
+ */
+export async function warnApproachingExpiryDonations(
+  db = prisma,
+  now = new Date(),
+  warningMinutes = env.expiryWarningMinutes || 120
+) {
+  const cutoff = new Date(now.getTime() + Number(warningMinutes) * 60 * 1000);
+
+  const approaching = await db.donation.findMany({
+    where: {
+      status: { in: ["AVAILABLE", "REQUESTED"] },
+      expiresAt: { gt: now, lte: cutoff },
+    },
+    select: {
+      id: true,
+      title: true,
+      expiresAt: true,
+      donorProfile: { select: { userId: true } },
+      requests: {
+        where: { status: "PENDING" },
+        select: { ngoProfile: { select: { userId: true } } },
+      },
+    },
+  });
+
+  if (approaching.length === 0) {
+    return { warnedDonationsCount: 0, notificationsSent: 0 };
+  }
+
+  const approachingIds = approaching.map((d) => d.id);
+  const existingWarnings = db.notification?.findMany
+    ? await db.notification.findMany({
+        where: {
+          type: "EXPIRY_ALERT",
+          referenceType: "DONATION_APPROACHING_EXPIRY",
+          referenceId: { in: approachingIds },
+        },
+        select: { userId: true, referenceId: true },
+      })
+    : [];
+
+  const alreadySentSet = new Set(
+    existingWarnings.map((n) => `${n.userId}:${n.referenceId}`)
+  );
+
+  const pendingNotifs = [];
+  const warnedDonationIds = new Set();
+
+  for (const donation of approaching) {
+    const minsLeft = Math.max(
+      1,
+      Math.round((new Date(donation.expiresAt).getTime() - now.getTime()) / 60000)
+    );
+    const recipients = new Set();
+    if (donation.donorProfile?.userId) {
+      recipients.add(donation.donorProfile.userId);
+    }
+    for (const req of donation.requests || []) {
+      if (req.ngoProfile?.userId) {
+        recipients.add(req.ngoProfile.userId);
+      }
+    }
+
+    for (const userId of recipients) {
+      if (alreadySentSet.has(`${userId}:${donation.id}`)) {
+        continue;
+      }
+      pendingNotifs.push({
+        userId,
+        type: "EXPIRY_ALERT",
+        title: "Donation Approaching Expiry",
+        message: `"${donation.title}" expires in ~${minsLeft} minutes. Coordinate rapid pickup or delivery soon.`,
+        referenceType: "DONATION_APPROACHING_EXPIRY",
+        referenceId: donation.id,
+      });
+      warnedDonationIds.add(donation.id);
+    }
+  }
+
+  if (pendingNotifs.length === 0) {
+    return { warnedDonationsCount: 0, notificationsSent: 0 };
+  }
+
+  const created = await createNotificationsInTx(db, pendingNotifs);
+  await broadcastPersistedNotifications(created, db);
+
+  return {
+    warnedDonationsCount: warnedDonationIds.size,
+    notificationsSent: created.length,
+  };
+}
+
+/**
+ * Start the periodic expiry sweep and approaching-expiry warning scheduler.
  */
 export function startExpiryScheduler(
   intervalMs = env.expirySweepIntervalMs,
@@ -101,6 +204,7 @@ export function startExpiryScheduler(
   const runSweep = async () => {
     try {
       await expireOverdueDonations(db);
+      await warnApproachingExpiryDonations(db);
     } catch (error) {
       logger.warn("Scheduled donation expiry sweep failed", {
         reason: redactSecrets(error.message || "Unknown error"),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ImpactAnalyticsPanel from "../components/analytics/ImpactAnalyticsPanel.jsx";
 import {
   MetricGrid,
   SectionPanel,
@@ -12,7 +13,6 @@ import { Card } from "../components/ui/Card.jsx";
 import { Checkbox, Input, Select, Textarea } from "../components/ui/Input.jsx";
 import Modal from "../components/ui/Modal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { MOCK_NGO_DASHBOARD } from "../data/mockData.js";
 import DashboardLayout from "../layouts/DashboardLayout.jsx";
 import {
   acceptRecommendation,
@@ -33,10 +33,11 @@ import {
 
 const NAV_ITEMS = [
   { label: "Overview", href: "#ngo-overview" },
-  { label: "Recommended For You", href: "#recommended-donations" },
+  { label: "Impact Analytics", href: "#ngo-impact" },
+  { label: "Recommended Donations", href: "#recommended-donations" },
+  { label: "Accepted & Requests", href: "#incoming-queue" },
+  { label: "Incoming Deliveries", href: "#delivery-tracking" },
   { label: "Browse All Donations", href: "#nearby-matches" },
-  { label: "My Requests", href: "#incoming-queue" },
-  { label: "Live Deliveries", href: "#delivery-tracking" },
 ];
 
 export default function NGODashboardPage() {
@@ -46,6 +47,7 @@ export default function NGODashboardPage() {
   const [donations, setDonations] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
+  const [requestStatusTab, setRequestStatusTab] = useState("ALL");
   const [recommendations, setRecommendations] = useState([]);
   const [busyDispatchId, setBusyDispatchId] = useState("");
 
@@ -293,12 +295,24 @@ export default function NGODashboardPage() {
     }
   };
 
+  const filteredRequests = useMemo(() => {
+    if (requestStatusTab === "APPROVED") {
+      return myRequests.filter((r) => r.status === "APPROVED");
+    }
+    if (requestStatusTab === "PENDING") {
+      return myRequests.filter((r) => r.status === "PENDING");
+    }
+    return myRequests;
+  }, [myRequests, requestStatusTab]);
+
   return (
     <DashboardLayout
       role="ngo"
       roleLabel="NGO Coordinator"
-      userName={MOCK_NGO_DASHBOARD.profile.userName}
-      organization={MOCK_NGO_DASHBOARD.profile.organization}
+      userName={user?.fullName || "NGO Coordinator Workspace"}
+      organization={
+        user?.ngoProfile?.organizationName || "Registered NGO Organization"
+      }
       navItems={NAV_ITEMS}
       isLiveData
       actions={
@@ -559,8 +573,36 @@ export default function NGODashboardPage() {
 
       <section id="incoming-queue">
         <SectionPanel
-          title="My NGO Request History"
-          subtitle="Track pending, accepted, rejected, or cancelled requests."
+          title="Accepted Donations &amp; Pending Requests"
+          subtitle="Filter accepted batches awaiting volunteer dispatch alongside your pending and past requests."
+          action={
+            <div className="row-wrap">
+              {[
+                { key: "ALL", label: `All (${myRequests.length})` },
+                {
+                  key: "APPROVED",
+                  label: `Accepted (${
+                    myRequests.filter((r) => r.status === "APPROVED").length
+                  })`,
+                },
+                {
+                  key: "PENDING",
+                  label: `Pending (${
+                    myRequests.filter((r) => r.status === "PENDING").length
+                  })`,
+                },
+              ].map((tab) => (
+                <Button
+                  key={tab.key}
+                  variant={requestStatusTab === tab.key ? "primary" : "outline"}
+                  size="sm"
+                  onClick={() => setRequestStatusTab(tab.key)}
+                >
+                  {tab.label}
+                </Button>
+              ))}
+            </div>
+          }
         >
           {!isNgoSession ? (
             <Card variant="subtle" className="stack-sm">
@@ -569,9 +611,9 @@ export default function NGODashboardPage() {
                 donations and track your request outcomes.
               </p>
             </Card>
-          ) : myRequests.length === 0 ? (
+          ) : filteredRequests.length === 0 ? (
             <p className="text-sm text-secondary">
-              You have not submitted any donation requests yet.
+              No donation requests found in this view.
             </p>
           ) : (
             <div className="table-wrap">
@@ -587,7 +629,7 @@ export default function NGODashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {myRequests.map((req) => {
+                  {filteredRequests.map((req) => {
                     const reqMeta = REQUEST_STATUS_META[req.status] || {
                       label: req.status,
                       variant: "neutral",
@@ -666,7 +708,7 @@ export default function NGODashboardPage() {
 
       <section id="delivery-tracking">
         <SectionPanel
-          title="Live Delivery Tracking &amp; Delivery QR"
+          title="Incoming Deliveries &amp; Delivery QR"
           subtitle="Monitor assigned volunteer routes in real time via Socket.IO and display your single-use Delivery QR at drop-off."
         >
           {!isNgoSession ? (
@@ -679,7 +721,7 @@ export default function NGODashboardPage() {
           ) : deliveries.length === 0 ? (
             <p className="text-sm text-secondary">
               No volunteer deliveries yet. Once a donor accepts your request,
-              click <strong>Request Volunteer</strong> in My Requests above.
+              click <strong>Request Volunteer</strong> in Accepted &amp; Pending above.
             </p>
           ) : (
             <div className="stack-md">
@@ -694,6 +736,10 @@ export default function NGODashboardPage() {
             </div>
           )}
         </SectionPanel>
+      </section>
+
+      <section id="ngo-impact">
+        <ImpactAnalyticsPanel title="NGO &amp; Platform Impact Analytics" />
       </section>
 
       <Modal

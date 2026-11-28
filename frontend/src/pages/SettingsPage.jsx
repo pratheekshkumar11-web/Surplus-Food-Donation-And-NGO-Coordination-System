@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Badge, MockNotice } from "../components/ui/Badge.jsx";
+import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
 import { Checkbox, Input, Switch } from "../components/ui/Input.jsx";
@@ -8,9 +8,20 @@ import Modal from "../components/ui/Modal.jsx";
 import { PageContainer, PageHeader } from "../components/ui/PageContainer.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useTheme } from "../context/ThemeContext.jsx";
-import { MOCK_USER_PROFILE } from "../data/mockData.js";
 import PublicLayout from "../layouts/PublicLayout.jsx";
+import {
+  fetchNotificationPreferences,
+  updateNotificationPreferences,
+} from "../services/api.js";
 import { CATEGORY_LABELS } from "../utils/donationFormatters.js";
+
+const DEFAULT_PREFS = {
+  requestUpdates: true,
+  deliveryUpdates: true,
+  expiryAlerts: true,
+  verificationUpdates: true,
+  realtimeSocket: true,
+};
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS);
 
@@ -91,7 +102,12 @@ export default function SettingsPage() {
   const navigate = useNavigate();
 
   const [form, setForm] = useState(() => buildProfileFormState(user));
-  const [prefs, setPrefs] = useState(MOCK_USER_PROFILE.preferences);
+  const [prefs, setPrefs] = useState(
+    () => user?.notificationPreferences || DEFAULT_PREFS
+  );
+  const [prefsNotice, setPrefsNotice] = useState("");
+  const [prefsError, setPrefsError] = useState("");
+  const [prefsBusy, setPrefsBusy] = useState(false);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -103,7 +119,42 @@ export default function SettingsPage() {
     setForm(buildProfileFormState(user));
     setSaveSuccess(false);
     setServerError("");
+    if (user?.notificationPreferences) {
+      setPrefs(user.notificationPreferences);
+    }
   }, [user]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const controller = new AbortController();
+    fetchNotificationPreferences(controller.signal)
+      .then((res) => {
+        if (res?.data?.preferences) {
+          setPrefs(res.data.preferences);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isAuthenticated]);
+
+  const handleTogglePref = async (key, checked) => {
+    if (!isAuthenticated) return;
+    const nextPrefs = { ...prefs, [key]: checked };
+    setPrefs(nextPrefs);
+    setPrefsBusy(true);
+    setPrefsError("");
+    setPrefsNotice("");
+    try {
+      const res = await updateNotificationPreferences({ [key]: checked });
+      setPrefs(res?.data?.preferences || nextPrefs);
+      setPrefsNotice("Notification preference saved to PostgreSQL.");
+    } catch (err) {
+      setPrefs(prefs);
+      setPrefsError(err.message || "Unable to save notification preference.");
+    } finally {
+      setPrefsBusy(false);
+    }
+  };
 
   const handleFieldChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -568,38 +619,74 @@ export default function SettingsPage() {
             )}
           </Card>
 
-          <Card className="stack-md">
+          <Card id="notifications" className="stack-md">
             <div className="row-between">
               <div>
                 <h2 style={{ fontSize: "1.25rem" }}>Notification Preferences</h2>
                 <p className="text-sm text-secondary">
-                  Notification channels will connect in the Socket.IO real-time
-                  phase.
+                  Control which persistent alerts and real-time Socket.IO pushes
+                  you receive.
                 </p>
               </div>
-              <Badge variant="neutral">Local UI Only</Badge>
+              <Badge variant={isAuthenticated ? "mint" : "neutral"}>
+                {isAuthenticated ? "Synced with PostgreSQL" : "Sign In Required"}
+              </Badge>
             </div>
 
-            <MockNotice message="Notification toggle switches below remain local UI previews until Notification settings endpoints are wired." />
+            {prefsError && (
+              <div className="alert-banner alert-banner--terracotta" role="alert">
+                <p className="text-xs text-secondary">{prefsError}</p>
+              </div>
+            )}
+            {prefsNotice && (
+              <div className="alert-banner" role="status">
+                <p className="text-xs text-secondary">{prefsNotice}</p>
+              </div>
+            )}
 
-            <div>
-              <Switch
-                label="Nearby Surplus Match Emails"
-                description="Notify when an NGO claims or requests a listed donation batch."
-                checked={prefs.emailMatches}
-                onChange={(checked) =>
-                  setPrefs((p) => ({ ...p, emailMatches: checked }))
-                }
-              />
-              <Switch
-                label="Urgent Expiry Window Alerts"
-                description="Highlight batches with less than 2 hours remaining before cutoff."
-                checked={prefs.urgentExpiryAlerts}
-                onChange={(checked) =>
-                  setPrefs((p) => ({ ...p, urgentExpiryAlerts: checked }))
-                }
-              />
-            </div>
+            {!isAuthenticated ? (
+              <p className="text-sm text-secondary">
+                Sign in to customize your notification preferences.
+              </p>
+            ) : (
+              <div>
+                <Switch
+                  label="Donation Request &amp; Decision Alerts"
+                  description="Notify when NGOs submit requests or donors accept/reject requests."
+                  checked={Boolean(prefs.requestUpdates)}
+                  disabled={prefsBusy}
+                  onChange={(checked) => handleTogglePref("requestUpdates", checked)}
+                />
+                <Switch
+                  label="Volunteer &amp; Delivery Milestone Updates"
+                  description="Notify when volunteers are assigned, confirm pickup QR, start transit, or confirm delivery."
+                  checked={Boolean(prefs.deliveryUpdates)}
+                  disabled={prefsBusy}
+                  onChange={(checked) => handleTogglePref("deliveryUpdates", checked)}
+                />
+                <Switch
+                  label="Approaching Expiry Alerts"
+                  description="Warn ahead of safe-consumption cutoff windows."
+                  checked={Boolean(prefs.expiryAlerts)}
+                  disabled={prefsBusy}
+                  onChange={(checked) => handleTogglePref("expiryAlerts", checked)}
+                />
+                <Switch
+                  label="Account Verification Updates"
+                  description="Notify when administrators approve or reject your verification dossier."
+                  checked={Boolean(prefs.verificationUpdates)}
+                  disabled={prefsBusy}
+                  onChange={(checked) => handleTogglePref("verificationUpdates", checked)}
+                />
+                <Switch
+                  label="Real-Time Socket.IO Push Delivery"
+                  description="Push live alerts immediately to open dashboard sessions."
+                  checked={Boolean(prefs.realtimeSocket)}
+                  disabled={prefsBusy}
+                  onChange={(checked) => handleTogglePref("realtimeSocket", checked)}
+                />
+              </div>
+            )}
           </Card>
         </div>
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ImpactAnalyticsPanel from "../components/analytics/ImpactAnalyticsPanel.jsx";
 import {
   MetricGrid,
   SectionPanel,
@@ -17,14 +18,17 @@ import {
 } from "../services/api.js";
 import {
   CATEGORY_LABELS,
+  DELIVERY_STATUS_META,
   formatDateTime,
   formatDurationSec,
 } from "../utils/donationFormatters.js";
 
 const NAV_ITEMS = [
   { label: "Overview", href: "#vol-overview" },
-  { label: "Active & Past Runs", href: "#my-deliveries" },
-  { label: "Available Task Queue", href: "#open-runs" },
+  { label: "Impact Analytics", href: "#vol-impact" },
+  { label: "Assigned Tasks", href: "#my-deliveries" },
+  { label: "Available Tasks", href: "#open-runs" },
+  { label: "Delivery History", href: "#delivery-history" },
 ];
 
 export default function VolunteerDashboardPage() {
@@ -206,21 +210,21 @@ export default function VolunteerDashboardPage() {
 
           <section id="my-deliveries" className="stack-md">
             <SectionPanel
-              title="Active &amp; Completed Deliveries"
+              title="Assigned Active Tasks"
               subtitle="Grant explicit consent to share live location over Socket.IO and verify Donor Pickup / NGO Delivery via single-use QR codes."
             >
-              {isLoading && myDeliveries.length === 0 ? (
+              {isLoading && activeRuns.length === 0 ? (
                 <p className="text-sm text-muted">
                   Loading assigned deliveries...
                 </p>
-              ) : myDeliveries.length === 0 ? (
+              ) : activeRuns.length === 0 ? (
                 <p className="text-sm text-secondary">
-                  You have no assigned delivery runs yet. Accept an available
-                  task below to start.
+                  You have no active assigned delivery tasks right now. Claim an
+                  available task below to start.
                 </p>
               ) : (
                 <div className="stack-md">
-                  {myDeliveries.map((deliv) => (
+                  {activeRuns.map((deliv) => (
                     <DeliveryTrackerPanel
                       key={deliv.id}
                       delivery={deliv}
@@ -359,6 +363,87 @@ export default function VolunteerDashboardPage() {
                 )}
               </div>
             </SectionPanel>
+          </section>
+
+          <section id="delivery-history">
+            <SectionPanel
+              title="Completed Deliveries &amp; Delivery History"
+              subtitle="Verified drop-offs and past courier runs recorded in PostgreSQL."
+            >
+              {myDeliveries.filter(
+                (d) =>
+                  d.status === "DELIVERY_CONFIRMED" ||
+                  d.status === "CANCELLED" ||
+                  d.status === "FAILED"
+              ).length === 0 ? (
+                <p className="text-sm text-secondary">
+                  No completed or past deliveries yet.
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Donation Batch</th>
+                        <th>Route</th>
+                        <th>Distance</th>
+                        <th>Completed / Updated</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {myDeliveries
+                        .filter(
+                          (d) =>
+                            d.status === "DELIVERY_CONFIRMED" ||
+                            d.status === "CANCELLED" ||
+                            d.status === "FAILED"
+                        )
+                        .map((hist) => {
+                          const dm = DELIVERY_STATUS_META[hist.status] || {
+                            label: hist.status,
+                            variant: "neutral",
+                          };
+                          return (
+                            <tr key={hist.id}>
+                              <td>
+                                <strong>{hist.donation?.title}</strong>
+                                <div className="text-xs text-muted">
+                                  {hist.donation?.requestedQuantity}{" "}
+                                  {hist.donation?.quantityUnit}
+                                </div>
+                              </td>
+                              <td className="text-xs">
+                                {hist.pickup?.organizationName} &rarr;{" "}
+                                {hist.dropoff?.organizationName}
+                              </td>
+                              <td className="text-xs">
+                                {hist.estimatedDistanceKm !== null
+                                  ? `${hist.estimatedDistanceKm} km`
+                                  : "—"}
+                              </td>
+                              <td className="text-xs">
+                                {formatDateTime(
+                                  hist.deliveredAt ||
+                                    hist.cancelledAt ||
+                                    hist.updatedAt
+                                )}
+                              </td>
+                              <td>
+                                <Badge variant={dm.variant}>{dm.label}</Badge>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </SectionPanel>
+          </section>
+
+          <section id="vol-impact">
+            <ImpactAnalyticsPanel title="Volunteer &amp; Platform Impact Analytics" />
           </section>
         </>
       )}

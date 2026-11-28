@@ -109,3 +109,37 @@ export function subscribeToDeliveryUpdates(deliveryId, handlers = {}) {
     socket.off("delivery:route_updated", onRouteUpdated);
   };
 }
+
+export function subscribeToUserNotifications(handlers = {}) {
+  const socket = getRealtimeSocket();
+  if (!socket) {
+    return () => {};
+  }
+
+  const onNew = (payload) => {
+    handlers.onNewNotification?.(payload);
+  };
+
+  const onUnread = (payload) => {
+    handlers.onUnreadUpdated?.(payload);
+  };
+
+  const onConnect = () => handlers.onConnectionChange?.(true);
+  const onDisconnect = () => handlers.onConnectionChange?.(false);
+
+  socket.on("connect", onConnect);
+  socket.on("disconnect", onDisconnect);
+  socket.on("notification:new", onNew);
+  socket.on("notification:unread_updated", onUnread);
+
+  if (socket.connected) {
+    handlers.onConnectionChange?.(true);
+  }
+
+  return () => {
+    socket.off("connect", onConnect);
+    socket.off("disconnect", onDisconnect);
+    socket.off("notification:new", onNew);
+    socket.off("notification:unread_updated", onUnread);
+  };
+}

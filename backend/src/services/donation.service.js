@@ -11,6 +11,10 @@ import {
   serializeDonationRequest,
 } from "../utils/donationSerializer.js";
 import { safeRecalculateForDonation } from "./matching.service.js";
+import {
+  broadcastPersistedNotifications,
+  createNotificationsInTx,
+} from "./notification.service.js";
 
 const EDITABLE_STATUSES = new Set(["AVAILABLE", "REQUESTED"]);
 const CANCELLABLE_STATUSES = new Set([
@@ -622,6 +626,7 @@ export async function createDonationRequest(
   }
 
   const now = new Date();
+  let createdNotifs = [];
 
   const createdRequest = await db.$transaction(async (tx) => {
     const donation = await tx.donation.findUnique({
@@ -714,22 +719,23 @@ export async function createDonationRequest(
       },
     });
 
-    if (donation.donorProfile?.userId && tx.notification?.create) {
-      await tx.notification.create({
-        data: {
+    if (donation.donorProfile?.userId) {
+      createdNotifs = await createNotificationsInTx(tx, [
+        {
           userId: donation.donorProfile.userId,
-          type: "DONATION_MATCH",
-          title: "New NGO Donation Request",
+          type: "REQUEST_UPDATE",
+          title: "Donation Request Received",
           message: `${user.ngoProfile.organizationName} requested ${requestedQuantity} ${donation.quantityUnit} of "${donation.title}".`,
           referenceType: "DONATION_REQUEST",
           referenceId: requestRecord.id,
         },
-      });
+      ]);
     }
 
     return requestRecord;
   });
 
+  await broadcastPersistedNotifications(createdNotifs, db);
   await safeRecalculateForDonation(donationId, db);
   return serializeDonationRequest(createdRequest);
 }
@@ -779,6 +785,7 @@ export async function respondToDonationRequest(
   }
 
   const now = new Date();
+  let createdNotifs = [];
 
   const result = await db.$transaction(async (tx) => {
     const donation = await tx.donation.findUnique({
@@ -879,29 +886,30 @@ export async function respondToDonationRequest(
         });
       }
 
-      if (tx.notification?.createMany) {
-        const notifications = [
-          {
-            userId: targetRequest.ngoProfile.userId,
-            type: "REQUEST_UPDATE",
-            title: "Donation Request Accepted",
-            message: `Your request for "${donation.title}" has been accepted by the donor.`,
-            referenceType: "DONATION",
-            referenceId: donationId,
-          },
-          ...competingPending
-            .filter((r) => r.ngoProfile?.userId)
-            .map((r) => ({
-              userId: r.ngoProfile.userId,
+      const notifications = [
+        targetRequest.ngoProfile?.userId
+          ? {
+              userId: targetRequest.ngoProfile.userId,
               type: "REQUEST_UPDATE",
-              title: "Donation Assigned to Another NGO",
-              message: `"${donation.title}" was accepted for another NGO request.`,
+              title: "Donation Request Accepted",
+              message: `Your request for "${donation.title}" has been accepted by the donor.`,
               referenceType: "DONATION",
               referenceId: donationId,
-            })),
-        ];
-        await tx.notification.createMany({ data: notifications });
-      }
+            }
+          : null,
+        ...competingPending
+          .filter((r) => r.ngoProfile?.userId)
+          .map((r) => ({
+            userId: r.ngoProfile.userId,
+            type: "REQUEST_UPDATE",
+            title: "Donation Request Rejected",
+            message: `"${donation.title}" was accepted for another NGO request.`,
+            referenceType: "DONATION",
+            referenceId: donationId,
+          })),
+      ].filter(Boolean);
+
+      createdNotifs = await createNotificationsInTx(tx, notifications);
     } else {
       // REJECT action
       if (!EDITABLE_STATUSES.has(donation.status)) {
@@ -945,17 +953,17 @@ export async function respondToDonationRequest(
         });
       }
 
-      if (tx.notification?.create) {
-        await tx.notification.create({
-          data: {
+      if (targetRequest.ngoProfile?.userId) {
+        createdNotifs = await createNotificationsInTx(tx, [
+          {
             userId: targetRequest.ngoProfile.userId,
             type: "REQUEST_UPDATE",
-            title: "Donation Request Declined",
+            title: "Donation Request Rejected",
             message: `Your request for "${donation.title}" was declined by the donor.`,
             referenceType: "DONATION",
             referenceId: donationId,
           },
-        });
+        ]);
       }
     }
 
@@ -966,6 +974,7 @@ export async function respondToDonationRequest(
     return updatedDonation;
   });
 
+  await broadcastPersistedNotifications(createdNotifs, db);
   await safeRecalculateForDonation(donationId, db);
   return serializeDonation(result);
 }

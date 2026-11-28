@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ImpactAnalyticsPanel from "../components/analytics/ImpactAnalyticsPanel.jsx";
 import {
   MetricGrid,
   SectionPanel,
@@ -35,6 +36,7 @@ import {
 
 const NAV_ITEMS = [
   { label: "Dashboard Metrics", href: "#admin-overview" },
+  { label: "Impact Analytics", href: "#admin-impact" },
   { label: "Verifications", href: "#ngo-verification" },
   { label: "Users", href: "#user-governance" },
   { label: "Reported Donations", href: "#reported-donations" },
@@ -489,7 +491,12 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 1. NGO & Donor Verification Queue + Verification History */}
+          {/* 1. Impact Analytics Charts */}
+          <section id="admin-impact">
+            <ImpactAnalyticsPanel title="Platform Impact Analytics" />
+          </section>
+
+          {/* 2. NGO & Donor Verification Queue + Verification History */}
           <section id="ngo-verification" className="stack-md">
             <SectionPanel
               title="NGO &amp; Donor Verification Queue"

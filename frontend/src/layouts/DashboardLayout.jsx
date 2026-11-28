@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import NotificationCenter from "../components/notifications/NotificationCenter.jsx";
 import ThemeToggle from "../components/navigation/ThemeToggle.jsx";
 import { Badge, MockNotice } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -241,6 +242,7 @@ export default function DashboardLayout({
 
           <div className="row-wrap">
             {actions}
+            <NotificationCenter />
             <Button variant="ghost" size="sm" to="/settings">
               Settings
             </Button>
@@ -298,14 +300,12 @@ export default function DashboardLayout({
             label={
               isMatchingRole
                 ? `Signed in as ${user.email} (${user.role})`
-                : `${roleLabel} UI Layout Preview`
+                : `${roleLabel} Workspace`
             }
             message={
-              isMatchingRole && isLiveData
-                ? "Your authentication session is active via HttpOnly cookie and connected to live PostgreSQL donation endpoints."
-                : isMatchingRole
-                  ? "Your authentication session is active via HttpOnly cookie. Data tables in this workspace remain static preview fixtures for upcoming volunteer/admin coordination phases."
-                  : "Sign in with this role to interact with live PostgreSQL workflows."
+              isMatchingRole
+                ? "Your authentication session is active via HttpOnly cookie and synced with live PostgreSQL & Socket.IO services."
+                : "Sign in with this role to interact with live PostgreSQL records and real-time updates."
             }
           />
           {children}

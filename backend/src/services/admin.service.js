@@ -4,6 +4,10 @@ import { emitDeliveryEvent } from "../realtime/socket.js";
 import { AppError } from "../utils/AppError.js";
 import { serializeDonation } from "../utils/donationSerializer.js";
 import { safeRecalculateForDonation, safeRecalculateForNgo } from "./matching.service.js";
+import {
+  broadcastPersistedNotifications,
+  createNotificationsInTx,
+} from "./notification.service.js";
 
 function assertAdminActor(adminUser) {
   if (!adminUser || adminUser.role !== "ADMIN") {
@@ -517,6 +521,7 @@ export async function verifyNgoByAdmin(
   assertAdminActor(adminUser);
 
   const now = new Date();
+  let createdNotifs = [];
   const updated = await db.$transaction(async (tx) => {
     const existing = await tx.nGOProfile.findUnique({
       where: { id: ngoProfileId },
@@ -556,9 +561,9 @@ export async function verifyNgoByAdmin(
       });
     }
 
-    if (profile.userId && tx.notification?.create) {
-      await tx.notification.create({
-        data: {
+    if (profile.userId) {
+      createdNotifs = await createNotificationsInTx(tx, [
+        {
           userId: profile.userId,
           type: "VERIFICATION_UPDATE",
           title: `NGO Verification ${verificationStatus}`,
@@ -568,7 +573,7 @@ export async function verifyNgoByAdmin(
           referenceType: "NGO_PROFILE",
           referenceId: ngoProfileId,
         },
-      });
+      ]);
     }
 
     await recordAuditLog(tx, {
@@ -588,6 +593,7 @@ export async function verifyNgoByAdmin(
     return profile;
   });
 
+  await broadcastPersistedNotifications(createdNotifs, db);
   await safeRecalculateForNgo(ngoProfileId, db);
   return serializeAdminUser(updated.user);
 }
@@ -605,6 +611,7 @@ export async function verifyDonorByAdmin(
   assertAdminActor(adminUser);
 
   const now = new Date();
+  let createdNotifs = [];
   const updated = await db.$transaction(async (tx) => {
     const existing = await tx.donorProfile.findUnique({
       where: { id: donorProfileId },
@@ -644,9 +651,9 @@ export async function verifyDonorByAdmin(
       });
     }
 
-    if (profile.userId && tx.notification?.create) {
-      await tx.notification.create({
-        data: {
+    if (profile.userId) {
+      createdNotifs = await createNotificationsInTx(tx, [
+        {
           userId: profile.userId,
           type: "VERIFICATION_UPDATE",
           title: `Donor Verification ${verificationStatus}`,
@@ -656,7 +663,7 @@ export async function verifyDonorByAdmin(
           referenceType: "DONOR_PROFILE",
           referenceId: donorProfileId,
         },
-      });
+      ]);
     }
 
     await recordAuditLog(tx, {
@@ -676,6 +683,7 @@ export async function verifyDonorByAdmin(
     return profile;
   });
 
+  await broadcastPersistedNotifications(createdNotifs, db);
   return serializeAdminUser(updated.user);
 }
 
