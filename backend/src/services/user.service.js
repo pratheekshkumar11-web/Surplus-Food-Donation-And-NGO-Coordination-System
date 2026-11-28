@@ -1,6 +1,10 @@
 import { prisma } from "../config/database.js";
 import { AppError } from "../utils/AppError.js";
 import { serializeUser } from "../utils/userSerializer.js";
+import {
+  safeRecalculateForDonation,
+  safeRecalculateForNgo,
+} from "./matching.service.js";
 
 const PROFILE_INCLUDES = {
   donorProfile: true,
@@ -76,6 +80,22 @@ export async function updateOwnProfile(user, input, db = prisma) {
     include: PROFILE_INCLUDES,
   });
 
+  if (updated.ngoProfile?.id) {
+    await safeRecalculateForNgo(updated.ngoProfile.id, db);
+  }
+  if (updated.donorProfile?.id && db.donation?.findMany) {
+    const donorDonations = await db.donation.findMany({
+      where: {
+        donorProfileId: updated.donorProfile.id,
+        status: { in: ["AVAILABLE", "REQUESTED"] },
+      },
+      select: { id: true },
+    });
+    for (const d of donorDonations) {
+      await safeRecalculateForDonation(d.id, db);
+    }
+  }
+
   return serializeUser(updated);
 }
 
@@ -106,6 +126,10 @@ export async function deactivateOwnAccount(user, authMeta, db = prisma) {
       include: PROFILE_INCLUDES,
     });
   });
+
+  if (updated.ngoProfile?.id) {
+    await safeRecalculateForNgo(updated.ngoProfile.id, db);
+  }
 
   return serializeUser(updated);
 }
@@ -157,6 +181,10 @@ export async function updateUserStatusByAdmin(
     include: PROFILE_INCLUDES,
   });
 
+  if (updated.ngoProfile?.id) {
+    await safeRecalculateForNgo(updated.ngoProfile.id, db);
+  }
+
   return serializeUser(updated);
 }
 
@@ -189,6 +217,8 @@ export async function updateNgoVerificationByAdmin(
       },
     },
   });
+
+  await safeRecalculateForNgo(ngoProfileId, db);
 
   return serializeUser(updatedProfile.user);
 }

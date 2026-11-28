@@ -1,12 +1,23 @@
 import { z } from "zod";
 
+const optionalNullablePositiveInt = z.preprocess(
+  (v) => (v === "" || v === null ? null : v === undefined ? undefined : Number(v)),
+  z.number().int().positive().nullable().optional()
+);
+
+const optionalNullablePositiveNumber = z.preprocess(
+  (v) => (v === "" || v === null ? null : v === undefined ? undefined : Number(v)),
+  z.number().positive().nullable().optional()
+);
+
 const optionalCoordinate = (min, max, label) =>
   z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
+    (v) => (v === "" || v === null ? null : v === undefined ? undefined : Number(v)),
     z
       .number()
       .min(min, `${label} must be >= ${min}`)
       .max(max, `${label} must be <= ${max}`)
+      .nullable()
       .optional()
   );
 
@@ -37,8 +48,21 @@ export const updateProfileSchema = z
         organizationName: z.string().trim().min(2).optional(),
         contactPerson: z.string().trim().min(2).optional(),
         registrationNumber: z.string().trim().min(3).optional(),
-        dailyMealCapacity: z.number().int().positive().optional(),
+        dailyMealCapacity: optionalNullablePositiveInt,
         hasColdStorage: z.boolean().optional(),
+        preferredCategories: z
+          .array(
+            z.enum([
+              "COOKED_MEALS",
+              "BAKERY_PRODUCE",
+              "PACKAGED_STAPLES",
+              "DAIRY_BEVERAGES",
+              "OTHER",
+            ])
+          )
+          .optional(),
+        currentFoodRequirement: z.string().trim().max(300).nullable().optional(),
+        requiredQuantity: optionalNullablePositiveNumber,
         address: z.string().trim().min(4).optional(),
         serviceArea: z.string().trim().min(2).optional(),
         neighborhood: z.string().trim().optional(),

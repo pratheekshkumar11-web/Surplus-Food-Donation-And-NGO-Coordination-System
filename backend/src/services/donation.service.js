@@ -9,6 +9,7 @@ import {
   serializeDonation,
   serializeDonationRequest,
 } from "../utils/donationSerializer.js";
+import { safeRecalculateForDonation } from "./matching.service.js";
 
 const EDITABLE_STATUSES = new Set(["AVAILABLE", "REQUESTED"]);
 const CANCELLABLE_STATUSES = new Set([
@@ -109,6 +110,7 @@ export async function createDonation(user, input, validatedImage, db = prisma) {
       include: DONATION_FULL_INCLUDE,
     });
 
+    await safeRecalculateForDonation(created.id, db);
     return serializeDonation(created);
   } catch (error) {
     if (savedImage?.imageUrl) {
@@ -425,6 +427,7 @@ export async function updateDonation(
       await deleteDonationImageFile(oldImageToDelete);
     }
 
+    await safeRecalculateForDonation(updated.id, db);
     return serializeDonation(updated);
   } catch (error) {
     if (newSavedImage?.imageUrl) {
@@ -501,6 +504,7 @@ export async function cancelDonation(user, donationId, db = prisma) {
     });
   });
 
+  await safeRecalculateForDonation(updated.id, db);
   return serializeDonation(updated);
 }
 
@@ -632,6 +636,7 @@ export async function createDonationRequest(
     return requestRecord;
   });
 
+  await safeRecalculateForDonation(donationId, db);
   return serializeDonationRequest(createdRequest);
 }
 
@@ -867,5 +872,6 @@ export async function respondToDonationRequest(
     return updatedDonation;
   });
 
+  await safeRecalculateForDonation(donationId, db);
   return serializeDonation(result);
 }

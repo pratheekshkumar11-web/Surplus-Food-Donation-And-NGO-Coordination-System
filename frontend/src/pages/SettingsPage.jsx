@@ -10,6 +10,9 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useTheme } from "../context/ThemeContext.jsx";
 import { MOCK_USER_PROFILE } from "../data/mockData.js";
 import PublicLayout from "../layouts/PublicLayout.jsx";
+import { CATEGORY_LABELS } from "../utils/donationFormatters.js";
+
+const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS);
 
 function buildProfileFormState(user) {
   if (!user) {
@@ -23,8 +26,20 @@ function buildProfileFormState(user) {
       serviceArea: "",
       vehicleType: "",
       isAvailable: true,
+      dailyMealCapacity: "",
+      hasColdStorage: false,
+      preferredCategories: [],
+      currentFoodRequirement: "",
+      requiredQuantity: "",
+      latitude: "",
+      longitude: "",
     };
   }
+
+  const lat =
+    user.donorProfile?.latitude ?? user.ngoProfile?.latitude ?? null;
+  const lng =
+    user.donorProfile?.longitude ?? user.ngoProfile?.longitude ?? null;
 
   return {
     fullName: user.fullName || "",
@@ -46,6 +61,21 @@ function buildProfileFormState(user) {
       "",
     vehicleType: user.volunteerProfile?.vehicleType || "",
     isAvailable: user.volunteerProfile?.isAvailable ?? true,
+    dailyMealCapacity:
+      user.ngoProfile?.dailyMealCapacity !== null &&
+      user.ngoProfile?.dailyMealCapacity !== undefined
+        ? String(user.ngoProfile.dailyMealCapacity)
+        : "",
+    hasColdStorage: user.ngoProfile?.hasColdStorage ?? false,
+    preferredCategories: user.ngoProfile?.preferredCategories || [],
+    currentFoodRequirement: user.ngoProfile?.currentFoodRequirement || "",
+    requiredQuantity:
+      user.ngoProfile?.requiredQuantity !== null &&
+      user.ngoProfile?.requiredQuantity !== undefined
+        ? String(user.ngoProfile.requiredQuantity)
+        : "",
+    latitude: lat !== null ? String(lat) : "",
+    longitude: lng !== null ? String(lng) : "",
   };
 }
 
@@ -84,6 +114,19 @@ export default function SettingsPage() {
     }
   };
 
+  const toggleCategory = (cat) => {
+    setForm((prev) => {
+      const exists = prev.preferredCategories.includes(cat);
+      return {
+        ...prev,
+        preferredCategories: exists
+          ? prev.preferredCategories.filter((c) => c !== cat)
+          : [...prev.preferredCategories, cat],
+      };
+    });
+    setSaveSuccess(false);
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
     if (!isAuthenticated || !user) return;
@@ -94,6 +137,12 @@ export default function SettingsPage() {
     }
     if (form.phone.trim() && form.phone.trim().length < 7) {
       nextErrors.phone = "Phone number must be at least 7 characters.";
+    }
+    const hasLat = form.latitude.trim() !== "";
+    const hasLng = form.longitude.trim() !== "";
+    if (hasLat !== hasLng) {
+      nextErrors[hasLat ? "longitude" : "latitude"] =
+        "Provide both latitude and longitude together.";
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -109,6 +158,8 @@ export default function SettingsPage() {
           ? { organizationName: form.organizationName.trim() }
           : {}),
         ...(form.address.trim() ? { address: form.address.trim() } : {}),
+        latitude: hasLat ? Number(form.latitude) : null,
+        longitude: hasLng ? Number(form.longitude) : null,
       };
     } else if (user.role === "NGO") {
       payload.ngoProfile = {
@@ -122,6 +173,17 @@ export default function SettingsPage() {
         ...(form.serviceArea.trim()
           ? { serviceArea: form.serviceArea.trim() }
           : {}),
+        dailyMealCapacity: form.dailyMealCapacity.trim()
+          ? Number(form.dailyMealCapacity)
+          : null,
+        hasColdStorage: form.hasColdStorage,
+        preferredCategories: form.preferredCategories,
+        currentFoodRequirement: form.currentFoodRequirement.trim() || null,
+        requiredQuantity: form.requiredQuantity.trim()
+          ? Number(form.requiredQuantity)
+          : null,
+        latitude: hasLat ? Number(form.latitude) : null,
+        longitude: hasLng ? Number(form.longitude) : null,
       };
     } else if (user.role === "VOLUNTEER") {
       payload.volunteerProfile = {
@@ -168,7 +230,7 @@ export default function SettingsPage() {
         <PageHeader
           eyebrow="Preferences"
           title="Profile & Settings"
-          subtitle="Manage light/dark display theme, authenticated profile details, and account status."
+          subtitle="Manage light/dark display theme, authenticated profile details, NGO food requirements, and account status."
         />
 
         <div className="stack-lg">
@@ -246,7 +308,8 @@ export default function SettingsPage() {
                   <div className="alert-banner" role="status">
                     <strong className="text-sm">Profile Saved</strong>
                     <p className="text-sm text-secondary">
-                      Your profile updates have been saved to PostgreSQL.
+                      Profile updates saved to PostgreSQL and matching
+                      recommendations recalculated.
                     </p>
                   </div>
                 )}
@@ -299,22 +362,89 @@ export default function SettingsPage() {
                 </div>
 
                 {user.role === "NGO" && (
-                  <div className="form-grid-2">
+                  <>
+                    <div className="form-grid-2">
+                      <Input
+                        label="Contact Person"
+                        value={form.contactPerson}
+                        onChange={(e) =>
+                          handleFieldChange("contactPerson", e.target.value)
+                        }
+                      />
+                      <Input
+                        label="Service Area"
+                        value={form.serviceArea}
+                        onChange={(e) =>
+                          handleFieldChange("serviceArea", e.target.value)
+                        }
+                      />
+                    </div>
+
+                    <div className="form-grid-2">
+                      <Input
+                        label="Daily Meal Capacity"
+                        type="number"
+                        min="1"
+                        placeholder="e.g., 150"
+                        value={form.dailyMealCapacity}
+                        onChange={(e) =>
+                          handleFieldChange("dailyMealCapacity", e.target.value)
+                        }
+                      />
+                      <Input
+                        label="Current Required Quantity"
+                        type="number"
+                        min="1"
+                        placeholder="e.g., 50"
+                        value={form.requiredQuantity}
+                        onChange={(e) =>
+                          handleFieldChange("requiredQuantity", e.target.value)
+                        }
+                      />
+                    </div>
+
                     <Input
-                      label="Contact Person"
-                      value={form.contactPerson}
+                      label="Current Food Requirement Note"
+                      placeholder="e.g., Cooked rice/curry meals or fresh vegetables for dinner"
+                      value={form.currentFoodRequirement}
                       onChange={(e) =>
-                        handleFieldChange("contactPerson", e.target.value)
+                        handleFieldChange(
+                          "currentFoodRequirement",
+                          e.target.value
+                        )
                       }
                     />
-                    <Input
-                      label="Service Area"
-                      value={form.serviceArea}
+
+                    <fieldset
+                      style={{
+                        border: "1px solid var(--border-subtle)",
+                        borderRadius: "var(--radius-md)",
+                        padding: "0.85rem",
+                      }}
+                    >
+                      <legend className="field__label" style={{ padding: "0 0.35rem" }}>
+                        Requested Food Categories (Used for Match Scoring)
+                      </legend>
+                      <div className="grid-2" style={{ gap: "0.45rem" }}>
+                        {ALL_CATEGORIES.map((cat) => (
+                          <Checkbox
+                            key={cat}
+                            label={CATEGORY_LABELS[cat]}
+                            checked={form.preferredCategories.includes(cat)}
+                            onChange={() => toggleCategory(cat)}
+                          />
+                        ))}
+                      </div>
+                    </fieldset>
+
+                    <Checkbox
+                      label="Facility has cold storage (refrigerated / frozen)"
+                      checked={form.hasColdStorage}
                       onChange={(e) =>
-                        handleFieldChange("serviceArea", e.target.value)
+                        handleFieldChange("hasColdStorage", e.target.checked)
                       }
                     />
-                  </div>
+                  </>
                 )}
 
                 {user.role === "VOLUNTEER" && (
@@ -344,6 +474,31 @@ export default function SettingsPage() {
                       handleFieldChange("address", e.target.value)
                     }
                   />
+                )}
+
+                {(user.role === "DONOR" || user.role === "NGO") && (
+                  <div className="form-grid-2">
+                    <Input
+                      label="Latitude (Optional, for distance scoring)"
+                      type="number"
+                      step="any"
+                      value={form.latitude}
+                      onChange={(e) =>
+                        handleFieldChange("latitude", e.target.value)
+                      }
+                      error={errors.latitude}
+                    />
+                    <Input
+                      label="Longitude (Optional, for distance scoring)"
+                      type="number"
+                      step="any"
+                      value={form.longitude}
+                      onChange={(e) =>
+                        handleFieldChange("longitude", e.target.value)
+                      }
+                      error={errors.longitude}
+                    />
+                  </div>
                 )}
 
                 <div className="row-between" style={{ paddingTop: "0.5rem" }}>

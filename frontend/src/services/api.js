@@ -167,3 +167,38 @@ export async function respondToDonationRequest(donationId, requestId, action) {
     body: { action },
   });
 }
+
+export async function fetchDonationRecommendations(
+  donationId,
+  filters = {},
+  signal
+) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/recommendations/donations/${donationId}${qs}`, {
+    signal,
+  });
+}
+
+export async function fetchNgoRecommendations(filters = {}, signal) {
+  const qs = buildQueryString(filters);
+  return apiRequest(`/recommendations/ngo${qs}`, { signal });
+}
+
+export async function ignoreRecommendation(recommendationId) {
+  return apiRequest(`/recommendations/${recommendationId}/ignore`, {
+    method: "POST",
+  });
+}
+
+export async function restoreRecommendation(recommendationId) {
+  return apiRequest(`/recommendations/${recommendationId}/restore`, {
+    method: "POST",
+  });
+}
+
+export async function acceptRecommendation(recommendationId, payload = {}) {
+  return apiRequest(`/recommendations/${recommendationId}/accept`, {
+    method: "POST",
+    body: payload,
+  });
+}

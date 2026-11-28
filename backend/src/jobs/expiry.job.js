@@ -51,6 +51,12 @@ export async function expireOverdueDonations(db = prisma, now = new Date()) {
       },
     });
 
+    if (tx.matchRecommendation?.deleteMany) {
+      await tx.matchRecommendation.deleteMany({
+        where: { donationId: { in: overdueIds } },
+      });
+    }
+
     if (tx.notification?.createMany) {
       const notifications = overdue
         .filter((d) => d.donorProfile?.userId)

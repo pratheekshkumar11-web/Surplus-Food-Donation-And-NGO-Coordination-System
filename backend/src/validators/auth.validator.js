@@ -74,6 +74,23 @@ const ngoRegisterSchema = z
       z.number().int().positive("Daily meal capacity must be a positive integer").optional()
     ),
     hasColdStorage: z.boolean().optional().default(false),
+    preferredCategories: z
+      .array(
+        z.enum([
+          "COOKED_MEALS",
+          "BAKERY_PRODUCE",
+          "PACKAGED_STAPLES",
+          "DAIRY_BEVERAGES",
+          "OTHER",
+        ])
+      )
+      .optional()
+      .default([]),
+    currentFoodRequirement: z.string().trim().max(300).optional(),
+    requiredQuantity: z.preprocess(
+      (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
+      z.number().positive("Required quantity must be positive").optional()
+    ),
     neighborhood: z.string().trim().optional(),
     city: z.string().trim().optional(),
     latitude: optionalLatitude,

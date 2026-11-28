@@ -3,6 +3,7 @@ import adminRoutes from "./admin.routes.js";
 import authRoutes from "./auth.routes.js";
 import donationRoutes from "./donation.routes.js";
 import healthRoutes from "./health.routes.js";
+import recommendationRoutes from "./recommendation.routes.js";
 import roleRoutes from "./role.routes.js";
 import userRoutes from "./user.routes.js";
 
@@ -13,6 +14,7 @@ router.use("/health", healthRoutes);
 router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/donations", donationRoutes);
+router.use("/recommendations", recommendationRoutes);
 router.use("/admin", adminRoutes);
 router.use("/", roleRoutes);
 

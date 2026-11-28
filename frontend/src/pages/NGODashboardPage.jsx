@@ -4,18 +4,23 @@ import {
   SectionPanel,
 } from "../components/dashboard/DashboardWidgets.jsx";
 import DonationCard from "../components/donations/DonationCard.jsx";
+import RecommendationCard from "../components/matching/RecommendationCard.jsx";
 import { Badge } from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import { Card } from "../components/ui/Card.jsx";
-import { Input, Select, Textarea } from "../components/ui/Input.jsx";
+import { Checkbox, Input, Select, Textarea } from "../components/ui/Input.jsx";
 import Modal from "../components/ui/Modal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { MOCK_NGO_DASHBOARD } from "../data/mockData.js";
 import DashboardLayout from "../layouts/DashboardLayout.jsx";
 import {
+  acceptRecommendation,
   fetchDonations,
   fetchMyNgoRequests,
+  fetchNgoRecommendations,
+  ignoreRecommendation,
   requestDonation,
+  restoreRecommendation,
 } from "../services/api.js";
 import {
   REQUEST_STATUS_META,
@@ -24,7 +29,8 @@ import {
 
 const NAV_ITEMS = [
   { label: "Overview", href: "#ngo-overview" },
-  { label: "Available Donations", href: "#nearby-matches" },
+  { label: "Recommended For You", href: "#recommended-donations" },
+  { label: "Browse All Donations", href: "#nearby-matches" },
   { label: "My Requests", href: "#incoming-queue" },
 ];
 
@@ -34,6 +40,8 @@ export default function NGODashboardPage() {
 
   const [donations, setDonations] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+
   const [filters, setFilters] = useState({
     category: "ALL",
     minQuantity: "",
@@ -41,8 +49,21 @@ export default function NGODashboardPage() {
     urgency: "ALL",
   });
 
+  const [recFilters, setRecFilters] = useState({
+    minScore: "",
+    maxDistanceKm: "",
+    category: "ALL",
+    urgency: "ALL",
+    includeIgnored: false,
+  });
+
   const [isLoading, setIsLoading] = useState(false);
+  const [recLoading, setRecLoading] = useState(false);
   const [error, setError] = useState("");
+  const [recError, setRecError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
+  const [busyRecId, setBusyRecId] = useState("");
+
   const [selectedDonation, setSelectedDonation] = useState(null);
   const [reqQuantity, setReqQuantity] = useState("");
   const [reqNotes, setReqNotes] = useState("");
@@ -75,11 +96,50 @@ export default function NGODashboardPage() {
     [filters, isNgoSession]
   );
 
+  const loadRecommendations = useCallback(
+    async (signal) => {
+      if (!isNgoSession) {
+        setRecommendations([]);
+        return;
+      }
+      setRecLoading(true);
+      setRecError("");
+      try {
+        const res = await fetchNgoRecommendations(
+          {
+            minScore: recFilters.minScore || undefined,
+            maxDistanceKm: recFilters.maxDistanceKm || undefined,
+            category: recFilters.category,
+            urgency: recFilters.urgency,
+            includeIgnored: recFilters.includeIgnored ? "true" : undefined,
+          },
+          signal
+        );
+        setRecommendations(res?.data?.recommendations || []);
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setRecError(
+            err.message || "Unable to load donation recommendations."
+          );
+        }
+      } finally {
+        setRecLoading(false);
+      }
+    },
+    [isNgoSession, recFilters]
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     loadData(controller.signal);
     return () => controller.abort();
   }, [loadData]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadRecommendations(controller.signal);
+    return () => controller.abort();
+  }, [loadRecommendations]);
 
   const metrics = useMemo(() => {
     const urgentCount = donations.filter(
@@ -94,14 +154,14 @@ export default function NGODashboardPage() {
 
     return [
       {
-        label: "Open Surplus Batches",
-        value: String(donations.length),
-        meta: "Matching current filters",
+        label: "Recommended Matches",
+        value: isNgoSession ? String(recommendations.length) : "—",
+        meta: isNgoSession ? "Ranked by suitability score" : "Sign in as NGO",
       },
       {
-        label: "Urgent Batches (< 3h)",
-        value: String(urgentCount),
-        meta: "Prioritize immediate pickup",
+        label: "Open Surplus Batches",
+        value: String(donations.length),
+        meta: `${urgentCount} urgent (< 3h)`,
       },
       {
         label: "Pending Requests",
@@ -114,7 +174,7 @@ export default function NGODashboardPage() {
         meta: isNgoSession ? "Ready for pickup coordination" : "Sign in as NGO",
       },
     ];
-  }, [donations, myRequests, isNgoSession]);
+  }, [donations, myRequests, recommendations, isNgoSession]);
 
   const requestedDonationIds = useMemo(
     () => new Set(myRequests.map((r) => r.donationId)),
@@ -152,11 +212,54 @@ export default function NGODashboardPage() {
         notes: reqNotes.trim() || undefined,
       });
       setSelectedDonation(null);
-      await loadData();
+      await Promise.all([loadData(), loadRecommendations()]);
     } catch (err) {
       setReqError(err.message || "Unable to submit request.");
     } finally {
       setIsRequesting(false);
+    }
+  };
+
+  const handleAcceptRecommendation = async (rec) => {
+    setBusyRecId(rec.id);
+    setRecError("");
+    setActionNotice("");
+    try {
+      await acceptRecommendation(rec.id, {});
+      setActionNotice(
+        `Submitted an explicit donation request for "${rec.donation?.title}". Donor approval is required before pickup.`
+      );
+      await Promise.all([loadData(), loadRecommendations()]);
+    } catch (err) {
+      setRecError(err.message || "Unable to submit request from recommendation.");
+    } finally {
+      setBusyRecId("");
+    }
+  };
+
+  const handleIgnoreRecommendation = async (rec) => {
+    setBusyRecId(rec.id);
+    setRecError("");
+    try {
+      await ignoreRecommendation(rec.id);
+      await loadRecommendations();
+    } catch (err) {
+      setRecError(err.message || "Unable to ignore recommendation.");
+    } finally {
+      setBusyRecId("");
+    }
+  };
+
+  const handleRestoreRecommendation = async (rec) => {
+    setBusyRecId(rec.id);
+    setRecError("");
+    try {
+      await restoreRecommendation(rec.id);
+      await loadRecommendations();
+    } catch (err) {
+      setRecError(err.message || "Unable to restore recommendation.");
+    } finally {
+      setBusyRecId("");
     }
   };
 
@@ -169,18 +272,160 @@ export default function NGODashboardPage() {
       navItems={NAV_ITEMS}
       isLiveData
       actions={
-        <Button variant="outline" size="sm" to="/donations">
-          Public Surplus Board
-        </Button>
+        <div className="row-wrap">
+          {isNgoSession && (
+            <Button variant="outline" size="sm" to="/settings">
+              Update Food Requirements
+            </Button>
+          )}
+          <Button variant="outline" size="sm" to="/donations">
+            Public Surplus Board
+          </Button>
+        </div>
       }
     >
       <div id="ngo-overview">
         <MetricGrid metrics={metrics} />
       </div>
 
+      {actionNotice && (
+        <div className="alert-banner" role="status">
+          <strong className="text-sm">Request Submitted</strong>
+          <p className="text-sm text-secondary">{actionNotice}</p>
+        </div>
+      )}
+
+      <section id="recommended-donations">
+        <SectionPanel
+          title="Recommended Donations for Your NGO"
+          subtitle="Ranked using actual NGO service area, preferred categories, required quantity, capacity, distance, and donation urgency."
+          action={
+            isNgoSession && (
+              <Button variant="ghost" size="sm" to="/settings">
+                Configure Preferences
+              </Button>
+            )
+          }
+        >
+          {!isNgoSession ? (
+            <Card variant="subtle" className="stack-sm">
+              <p className="text-sm text-secondary">
+                Sign in with an <strong>NGO</strong> account to view
+                personalized transparent donation recommendations.
+              </p>
+              <div className="row-wrap">
+                <Button variant="primary" size="sm" to="/login">
+                  Sign In
+                </Button>
+                <Button variant="outline" size="sm" to="/signup">
+                  Register as NGO
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <div className="stack-md">
+              <div className="grid-4" style={{ alignItems: "end" }}>
+                <Input
+                  label="Min Score (0-100)"
+                  type="number"
+                  min="0"
+                  max="100"
+                  placeholder="e.g., 50"
+                  value={recFilters.minScore}
+                  onChange={(e) =>
+                    setRecFilters((p) => ({ ...p, minScore: e.target.value }))
+                  }
+                />
+                <Input
+                  label="Max Distance (km)"
+                  type="number"
+                  min="1"
+                  placeholder="e.g., 15"
+                  value={recFilters.maxDistanceKm}
+                  onChange={(e) =>
+                    setRecFilters((p) => ({
+                      ...p,
+                      maxDistanceKm: e.target.value,
+                    }))
+                  }
+                />
+                <Select
+                  label="Category"
+                  value={recFilters.category}
+                  onChange={(e) =>
+                    setRecFilters((p) => ({ ...p, category: e.target.value }))
+                  }
+                  options={[
+                    { value: "ALL", label: "All Categories" },
+                    { value: "COOKED_MEALS", label: "Cooked Meals" },
+                    { value: "BAKERY_PRODUCE", label: "Bakery & Produce" },
+                    { value: "PACKAGED_STAPLES", label: "Packaged Staples" },
+                    { value: "DAIRY_BEVERAGES", label: "Dairy & Beverages" },
+                    { value: "OTHER", label: "Other" },
+                  ]}
+                />
+                <div className="stack-sm">
+                  <Select
+                    label="Urgency"
+                    value={recFilters.urgency}
+                    onChange={(e) =>
+                      setRecFilters((p) => ({ ...p, urgency: e.target.value }))
+                    }
+                    options={[
+                      { value: "ALL", label: "All Urgencies" },
+                      { value: "URGENT", label: "Urgent (< 3h)" },
+                      { value: "TODAY", label: "Today (< 12h)" },
+                      { value: "STANDARD", label: "Standard" },
+                    ]}
+                  />
+                  <Checkbox
+                    label="Show ignored recommendations"
+                    checked={recFilters.includeIgnored}
+                    onChange={(e) =>
+                      setRecFilters((p) => ({
+                        ...p,
+                        includeIgnored: e.target.checked,
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {recLoading ? (
+                <p className="text-sm text-muted">
+                  Calculating recommended donations...
+                </p>
+              ) : recError ? (
+                <div className="alert-banner alert-banner--terracotta" role="alert">
+                  <p className="text-sm text-secondary">{recError}</p>
+                </div>
+              ) : recommendations.length === 0 ? (
+                <p className="text-sm text-secondary">
+                  No open donation recommendations match your current filters.
+                </p>
+              ) : (
+                <div className="grid-2">
+                  {recommendations.map((rec) => (
+                    <RecommendationCard
+                      key={rec.id}
+                      recommendation={rec}
+                      perspective="ngo"
+                      isBusy={busyRecId === rec.id}
+                      onAccept={handleAcceptRecommendation}
+                      onIgnore={handleIgnoreRecommendation}
+                      onRestore={handleRestoreRecommendation}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </SectionPanel>
+      </section>
+
       <section id="nearby-matches">
         <SectionPanel
-          title="Available Surplus Donations"
+          title="Browse All Available Surplus Donations"
           subtitle="Filter active donor batches by category, quantity, location, and urgency."
         >
           <div className="stack-md">
@@ -293,14 +538,6 @@ export default function NGODashboardPage() {
                 Sign in with an <strong>NGO</strong> account to request
                 donations and track your request outcomes.
               </p>
-              <div className="row-wrap">
-                <Button variant="primary" size="sm" to="/login">
-                  Sign In
-                </Button>
-                <Button variant="outline" size="sm" to="/signup">
-                  Register as NGO
-                </Button>
-              </div>
             </Card>
           ) : myRequests.length === 0 ? (
             <p className="text-sm text-secondary">
