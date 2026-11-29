@@ -756,12 +756,22 @@ textarea {
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
+.switch-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .switch-btn[aria-checked="true"] {
   background-color: var(--color-forest);
   border-color: var(--color-forest);
 }
 
-[data-theme="dark"] .switch-btn[aria-checked="true"] {
+[data-theme="dark"] .switch-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.switch-btn[aria-checked="true"] {
   background-color: var(--color-sage);
   border-color: var(--color-sage);
 }
@@ -1300,7 +1310,7 @@ textarea {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   z-index: 60;
   overflow: hidden;
 }

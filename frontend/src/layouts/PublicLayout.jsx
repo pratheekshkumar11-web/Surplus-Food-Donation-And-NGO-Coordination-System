@@ -40,9 +40,6 @@ export default function PublicLayout({ children }) {
                 <Link to="/donations">Donation Listings</Link>
               </li>
               <li>
-                <Link to="/donations/don-101">Sample Donation Details</Link>
-              </li>
-              <li>
                 <Link to="/signup">Create Account</Link>
               </li>
               <li>

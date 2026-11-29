@@ -300,10 +300,17 @@ export async function getImpactAnalytics(viewer = null, db = prisma) {
     const completedRows = myDeliveries.filter(
       (d) => d.delivery.status === "DELIVERY_CONFIRMED"
     );
-    const totalDeliveredQty = completedRows.reduce(
-      (sum, d) => sum + Number(d.quantity || 0),
-      0
-    );
+    const totalDeliveredQty = completedRows.reduce((sum, d) => {
+      const completedReq = (d.requests || []).find(
+        (r) => r.status === "COMPLETED" || r.status === "APPROVED"
+      );
+      return (
+        sum +
+        Number(
+          completedReq ? completedReq.requestedQuantity || d.quantity : d.quantity || 0
+        )
+      );
+    }, 0);
     const totalDistanceKm = myDeliveries.reduce(
       (sum, d) => sum + Number(d.delivery?.estimatedDistanceKm || 0),
       0

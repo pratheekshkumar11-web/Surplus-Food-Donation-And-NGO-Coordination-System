@@ -34,6 +34,7 @@ const { createDonationSchema } = await import(
 const { signAccessToken } = await import("../src/utils/jwt.js");
 const { hashPassword } = await import("../src/utils/password.js");
 const { decryptQrToken, formatQrPayload } = await import("../src/utils/qrToken.js");
+const { default: app } = await import("../src/app.js");
 
 // ---------------------------------------------------------------------------
 // Minimal in-memory test double factory
@@ -1907,4 +1908,52 @@ test("Regression: requestVolunteerForDonation respects donor deliveryUpdates not
     0,
     "DELIVERY_STATUS notification must be suppressed when deliveryUpdates=false"
   );
+});
+
+test("HTTP Stack: Express app enforces CORS, validation errors, auth guards, malformed JSON, and 404 envelope", async () => {
+  const srv = http.createServer(app);
+  await new Promise((resolve) => srv.listen(0, resolve));
+  const { port } = srv.address();
+  const baseUrl = `http://localhost:${port}`;
+
+  try {
+    const rootRes = await fetch(`${baseUrl}/`, {
+      headers: { Origin: "http://localhost:5173" },
+    });
+    assert.equal(rootRes.status, 200);
+    assert.equal(
+      rootRes.headers.get("access-control-allow-origin"),
+      "http://localhost:5173"
+    );
+    assert.equal(rootRes.headers.get("access-control-allow-credentials"), "true");
+    const rootJson = await rootRes.json();
+    assert.equal(rootJson.success, true);
+
+    const notFoundRes = await fetch(`${baseUrl}/api/v1/does-not-exist`);
+    assert.equal(notFoundRes.status, 404);
+    const nfJson = await notFoundRes.json();
+    assert.equal(nfJson.success, false);
+    assert.equal(nfJson.error?.code, "ROUTE_NOT_FOUND");
+
+    const badUuidRes = await fetch(`${baseUrl}/api/v1/donations/don-101`);
+    assert.equal(badUuidRes.status, 400);
+    const badUuidJson = await badUuidRes.json();
+    assert.equal(badUuidJson.error?.code, "VALIDATION_ERROR");
+
+    const unauthRes = await fetch(`${baseUrl}/api/v1/users/me`);
+    assert.equal(unauthRes.status, 401);
+    const unauthJson = await unauthRes.json();
+    assert.equal(unauthJson.error?.code, "UNAUTHORIZED");
+
+    const malformedRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad-json",
+    });
+    assert.equal(malformedRes.status, 400);
+    const malformedJson = await malformedRes.json();
+    assert.equal(malformedJson.error?.code, "INVALID_JSON");
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
 });
