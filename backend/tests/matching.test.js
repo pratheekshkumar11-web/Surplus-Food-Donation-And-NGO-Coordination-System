@@ -344,7 +344,7 @@ test("Configurable heuristic weights normalize cleanly to 1.0", () => {
 });
 
 test("Transparent scoring ranks NGOs, handles missing coordinates, and excludes rejected/inactive NGOs", () => {
-  const now = new Date("2026-11-28T16:00:00.000Z");
+  const now = new Date(); // wall-clock so expiresAt stays in the future
   const donation = {
     id: "don-sample",
     status: "AVAILABLE",
@@ -356,7 +356,7 @@ test("Transparent scoring ranks NGOs, handles missing coordinates, and excludes 
     neighborhood: "Indiranagar",
     latitude: 12.9784,
     longitude: 77.6408,
-    expiresAt: new Date(now.getTime() + 90 * 60 * 1000), // 1.5h -> critical urgency
+    expiresAt: new Date(now.getTime() + 90 * 60 * 1000), // 1.5h -> URGENT urgency
     donorProfile: { neighborhood: "Indiranagar", city: "Bengaluru" },
   };
 

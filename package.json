@@ -1,6 +1,6 @@
 {
   "name": "surplus-food-donation-system",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Surplus Food Donation & NGO Coordination System monorepo",
   "scripts": {
@@ -8,9 +8,19 @@
     "dev": "concurrently --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
-    "build:frontend": "npm --prefix frontend run build"
+    "build:frontend": "npm --prefix frontend run build",
+    "build:all": "npm --prefix frontend run build",
+    "start:backend": "npm --prefix backend start",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "test:backend": "npm --prefix backend test",
+    "test:frontend": "npm --prefix frontend test",
+    "db:migrate": "npm --prefix backend run prisma:migrate",
+    "db:deploy": "npm --prefix backend run prisma:deploy",
+    "db:seed": "npm --prefix backend run seed:admin",
+    "lint:check": "echo 'Add eslint to devDependencies to enable linting'"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
   }
 }
+
