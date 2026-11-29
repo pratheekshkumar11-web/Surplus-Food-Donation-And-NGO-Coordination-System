@@ -183,7 +183,15 @@ export function Checkbox({ id, label, error, className = "", ...rest }) {
   );
 }
 
-export function Switch({ id, label, description, checked, onChange }) {
+export function Switch({
+  id,
+  label,
+  description,
+  checked,
+  onChange,
+  disabled = false,
+  ...rest
+}) {
   const generatedId = useId();
   const switchId = id || generatedId;
 
@@ -200,8 +208,12 @@ export function Switch({ id, label, description, checked, onChange }) {
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) onChange(!checked);
+        }}
         className="switch-btn"
+        {...rest}
       >
         <span className="switch-btn__thumb" />
       </button>

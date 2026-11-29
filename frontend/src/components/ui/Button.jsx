@@ -6,6 +6,7 @@ export default function Button({
   size = "md",
   fullWidth = false,
   to = null,
+  href = null,
   type = "button",
   className = "",
   disabled = false,
@@ -26,6 +27,14 @@ export default function Button({
       <Link to={to} className={classes} {...rest}>
         {children}
       </Link>
+    );
+  }
+
+  if (href && !disabled) {
+    return (
+      <a href={href} className={classes} {...rest}>
+        {children}
+      </a>
     );
   }
 

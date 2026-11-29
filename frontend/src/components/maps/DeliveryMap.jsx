@@ -15,6 +15,21 @@ function isValidLatLng(lat, lng) {
   );
 }
 
+function createPopupElement(heading, primaryText, secondaryText = "") {
+  const wrapper = document.createElement("div");
+  const strong = document.createElement("strong");
+  strong.textContent = heading;
+  wrapper.appendChild(strong);
+  if (primaryText) {
+    wrapper.appendChild(document.createTextNode(` ${primaryText}`));
+  }
+  if (secondaryText) {
+    wrapper.appendChild(document.createElement("br"));
+    wrapper.appendChild(document.createTextNode(secondaryText));
+  }
+  return wrapper;
+}
+
 function createPinHtml(letter, bgColor, label, pulse = false) {
   return `
     <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
@@ -140,9 +155,11 @@ export default function DeliveryMap({
         });
         L.marker([pickup.latitude, pickup.longitude], { icon })
           .bindPopup(
-            `<strong>Pickup:</strong> ${pickup.organizationName || "Donor"}<br/>${
+            createPopupElement(
+              "Pickup:",
+              pickup.organizationName || "Donor",
               pickup.address || ""
-            }`
+            )
           )
           .addTo(group);
         boundsPoints.push([pickup.latitude, pickup.longitude]);
@@ -156,9 +173,11 @@ export default function DeliveryMap({
         });
         L.marker([dropoff.latitude, dropoff.longitude], { icon })
           .bindPopup(
-            `<strong>Drop-off:</strong> ${dropoff.organizationName || "NGO"}<br/>${
+            createPopupElement(
+              "Drop-off:",
+              dropoff.organizationName || "NGO",
               dropoff.address || ""
-            }`
+            )
           )
           .addTo(group);
         boundsPoints.push([dropoff.latitude, dropoff.longitude]);

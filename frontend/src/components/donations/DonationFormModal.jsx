@@ -232,7 +232,7 @@ export default function DonationFormModal({
 
     const formData = new FormData();
     formData.append("title", form.title.trim());
-    if (form.description.trim()) {
+    if (isEditing || form.description.trim()) {
       formData.append("description", form.description.trim());
     }
     formData.append("category", form.category);
@@ -240,15 +240,15 @@ export default function DonationFormModal({
     formData.append("quantityUnit", form.quantityUnit.trim());
     formData.append("storageType", form.storageType);
     formData.append("dietaryTags", form.dietaryTags.trim());
-    if (form.allergens.trim()) {
+    if (isEditing || form.allergens.trim()) {
       formData.append("allergens", form.allergens.trim());
     }
     formData.append("packagingNotes", form.packagingNotes.trim());
-    if (form.pickupInstructions.trim()) {
+    if (isEditing || form.pickupInstructions.trim()) {
       formData.append("pickupInstructions", form.pickupInstructions.trim());
     }
     formData.append("pickupAddress", form.pickupAddress.trim());
-    if (form.neighborhood.trim()) {
+    if (isEditing || form.neighborhood.trim()) {
       formData.append("neighborhood", form.neighborhood.trim());
     }
     if (form.latitude.trim() !== "" && form.longitude.trim() !== "") {

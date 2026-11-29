@@ -4,6 +4,10 @@ import { expireOverdueDonations } from "../jobs/expiry.job.js";
 import { AppError } from "../utils/AppError.js";
 import { computeUrgencyMeta } from "../utils/donationSerializer.js";
 import { logger } from "../utils/logger.js";
+import {
+  broadcastPersistedNotifications,
+  createNotificationsInTx,
+} from "./notification.service.js";
 
 const OPEN_DONATION_STATUSES = new Set(["AVAILABLE", "REQUESTED"]);
 
@@ -947,6 +951,7 @@ export async function acceptRecommendation(
     }
 
     // Never force-assign without an NGO request; send an explicit match invitation instead.
+    let createdNotifs = [];
     const updatedRec = await db.$transaction(async (tx) => {
       const next = await tx.matchRecommendation.update({
         where: { id: recommendationId },
@@ -957,9 +962,9 @@ export async function acceptRecommendation(
         },
       });
 
-      if (rec.ngoProfile?.user?.id && tx.notification?.create) {
-        await tx.notification.create({
-          data: {
+      if (rec.ngoProfile?.user?.id) {
+        createdNotifs = await createNotificationsInTx(tx, [
+          {
             userId: rec.ngoProfile.user.id,
             type: "DONATION_MATCH",
             title: "Donor Match Invitation",
@@ -967,11 +972,13 @@ export async function acceptRecommendation(
             referenceType: "DONATION",
             referenceId: rec.donationId,
           },
-        });
+        ]);
       }
 
       return next;
     });
+
+    await broadcastPersistedNotifications(createdNotifs, db);
 
     return {
       outcome: "INVITED_NGO",

@@ -147,6 +147,7 @@ export default function AdminDashboardPage() {
   const [auditPagination, setAuditPagination] = useState(null);
 
   // Modals
+  const [modalError, setModalError] = useState("");
   const [selectedVerif, setSelectedVerif] = useState(null);
   const [verifDecision, setVerifDecision] = useState("VERIFIED");
   const [verifNotes, setVerifNotes] = useState("");
@@ -269,31 +270,52 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadVerifications(controller.signal).catch(() => {});
+    const handleLoadErr = (err) => {
+      if (err.name !== "AbortError") {
+        setError((prev) => prev || err.message || "Unable to load administrator data.");
+      }
+    };
+    loadVerifications(controller.signal).catch(handleLoadErr);
     return () => controller.abort();
   }, [loadVerifications]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadUsers(controller.signal).catch(() => {});
+    loadUsers(controller.signal).catch((err) => {
+      if (err.name !== "AbortError") {
+        setError((prev) => prev || err.message || "Unable to load users.");
+      }
+    });
     return () => controller.abort();
   }, [loadUsers]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadReports(controller.signal).catch(() => {});
+    loadReports(controller.signal).catch((err) => {
+      if (err.name !== "AbortError") {
+        setError((prev) => prev || err.message || "Unable to load reports.");
+      }
+    });
     return () => controller.abort();
   }, [loadReports]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadOversight(controller.signal).catch(() => {});
+    loadOversight(controller.signal).catch((err) => {
+      if (err.name !== "AbortError") {
+        setError((prev) => prev || err.message || "Unable to load oversight records.");
+      }
+    });
     return () => controller.abort();
   }, [loadOversight]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadAuditLogs(controller.signal).catch(() => {});
+    loadAuditLogs(controller.signal).catch((err) => {
+      if (err.name !== "AbortError") {
+        setError((prev) => prev || err.message || "Unable to load audit logs.");
+      }
+    });
     return () => controller.abort();
   }, [loadAuditLogs]);
 
@@ -332,9 +354,10 @@ export default function AdminDashboardPage() {
   }, [metricsData]);
 
   const openVerificationModal = (item) => {
+    setModalError("");
     setSelectedVerif(item);
     setVerifDecision(
-      item.verificationStatus === "VERIFIED" ? "VERIFIED" : "VERIFIED"
+      item.verificationStatus === "REJECTED" ? "REJECTED" : "VERIFIED"
     );
     setVerifNotes(item.verificationNotes || "");
   };
@@ -344,6 +367,7 @@ export default function AdminDashboardPage() {
     if (!selectedVerif) return;
     setBusyModal(true);
     setError("");
+    setModalError("");
     setActionNotice("");
     try {
       const payload = {
@@ -361,7 +385,7 @@ export default function AdminDashboardPage() {
       setSelectedVerif(null);
       await refreshAll();
     } catch (err) {
-      setError(err.message || "Unable to save verification decision.");
+      setModalError(err.message || "Unable to save verification decision.");
     } finally {
       setBusyModal(false);
     }
@@ -372,6 +396,7 @@ export default function AdminDashboardPage() {
     if (!selectedUserTarget) return;
     setBusyModal(true);
     setError("");
+    setModalError("");
     setActionNotice("");
     try {
       await updateAdminUserStatus(selectedUserTarget.id, {
@@ -385,7 +410,7 @@ export default function AdminDashboardPage() {
       setUserReason("");
       await refreshAll();
     } catch (err) {
-      setError(err.message || "Unable to update account status.");
+      setModalError(err.message || "Unable to update account status.");
     } finally {
       setBusyModal(false);
     }
@@ -394,8 +419,13 @@ export default function AdminDashboardPage() {
   const handleSaveReportReview = async (event) => {
     event.preventDefault();
     if (!selectedReport) return;
+    if (reportNotes.trim().length < 3) {
+      setModalError("Please provide at least 3 characters of resolution notes.");
+      return;
+    }
     setBusyModal(true);
     setError("");
+    setModalError("");
     setActionNotice("");
     try {
       await reviewAdminReport(selectedReport.id, {
@@ -411,7 +441,7 @@ export default function AdminDashboardPage() {
       setReportCancelDonation(false);
       await refreshAll();
     } catch (err) {
-      setError(err.message || "Unable to record report review decision.");
+      setModalError(err.message || "Unable to record report review decision.");
     } finally {
       setBusyModal(false);
     }
@@ -784,6 +814,7 @@ export default function AdminDashboardPage() {
                                 }
                                 size="sm"
                                 onClick={() => {
+                                  setModalError("");
                                   setSelectedUserTarget(u);
                                   setUserNextStatus(
                                     u.accountStatus === "ACTIVE"
@@ -924,6 +955,7 @@ export default function AdminDashboardPage() {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => {
+                                    setModalError("");
                                     setSelectedReport(rep);
                                     setReportNextStatus(
                                       rep.status === "OPEN"
@@ -1248,12 +1280,21 @@ export default function AdminDashboardPage() {
           {/* Modal 1: Verify / Reject NGO or Donor */}
           <Modal
             isOpen={Boolean(selectedVerif)}
-            onClose={() => setSelectedVerif(null)}
+            onClose={() => {
+              setModalError("");
+              setSelectedVerif(null);
+            }}
             title={`Review ${selectedVerif?.targetType || ""} Verification`}
             subtitle={selectedVerif?.organizationName}
             footer={
               <>
-                <Button variant="outline" onClick={() => setSelectedVerif(null)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setModalError("");
+                    setSelectedVerif(null);
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button
@@ -1273,6 +1314,11 @@ export default function AdminDashboardPage() {
                 onSubmit={handleSaveVerification}
                 className="form-stack"
               >
+                {modalError && (
+                  <div className="alert-banner alert-banner--terracotta" role="alert">
+                    <p className="text-sm text-secondary">{modalError}</p>
+                  </div>
+                )}
                 <div className="text-sm stack-sm">
                   <div>
                     <strong>Credential ID:</strong>{" "}
@@ -1306,14 +1352,20 @@ export default function AdminDashboardPage() {
           {/* Modal 2: Suspend / Reactivate User */}
           <Modal
             isOpen={Boolean(selectedUserTarget)}
-            onClose={() => setSelectedUserTarget(null)}
+            onClose={() => {
+              setModalError("");
+              setSelectedUserTarget(null);
+            }}
             title="Update User Account Status"
             subtitle={selectedUserTarget?.fullName}
             footer={
               <>
                 <Button
                   variant="outline"
-                  onClick={() => setSelectedUserTarget(null)}
+                  onClick={() => {
+                    setModalError("");
+                    setSelectedUserTarget(null);
+                  }}
                 >
                   Cancel
                 </Button>
@@ -1336,6 +1388,11 @@ export default function AdminDashboardPage() {
                 onSubmit={handleSaveUserStatus}
                 className="form-stack"
               >
+                {modalError && (
+                  <div className="alert-banner alert-banner--terracotta" role="alert">
+                    <p className="text-sm text-secondary">{modalError}</p>
+                  </div>
+                )}
                 <Select
                   label="Target Account Status"
                   value={userNextStatus}
@@ -1360,14 +1417,20 @@ export default function AdminDashboardPage() {
           {/* Modal 3: Review Reported Donation */}
           <Modal
             isOpen={Boolean(selectedReport)}
-            onClose={() => setSelectedReport(null)}
+            onClose={() => {
+              setModalError("");
+              setSelectedReport(null);
+            }}
             title="Review Reported Donation"
             subtitle={selectedReport?.donation?.title}
             footer={
               <>
                 <Button
                   variant="outline"
-                  onClick={() => setSelectedReport(null)}
+                  onClick={() => {
+                    setModalError("");
+                    setSelectedReport(null);
+                  }}
                 >
                   Cancel
                 </Button>
@@ -1388,6 +1451,11 @@ export default function AdminDashboardPage() {
                 onSubmit={handleSaveReportReview}
                 className="form-stack"
               >
+                {modalError && (
+                  <div className="alert-banner alert-banner--terracotta" role="alert">
+                    <p className="text-sm text-secondary">{modalError}</p>
+                  </div>
+                )}
                 <div className="alert-banner alert-banner--terracotta">
                   <strong className="text-xs">
                     {REPORT_REASON_LABELS[selectedReport.reason] ||

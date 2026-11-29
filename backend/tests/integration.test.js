@@ -1822,3 +1822,89 @@ test("Notifications: markNotificationAsRead clears unread; non-owner is rejected
     "User2 cannot mark user1 notification as read"
   );
 });
+
+test("Regression: updateDonation clears optional fields when empty strings are submitted", async () => {
+  const { db, seedDonor } = buildTestDb();
+  const donorUser = seedDonor();
+
+  const created = await donationService.createDonation(
+    donorUser,
+    donationInput({
+      description: "Initial note",
+      allergens: "Peanuts",
+      pickupInstructions: "Ring back gate",
+      neighborhood: "Indiranagar",
+    }),
+    null,
+    db
+  );
+  assert.equal(created.allergens, "Peanuts");
+
+  const cleared = await donationService.updateDonation(
+    donorUser,
+    created.id,
+    {
+      description: "",
+      allergens: "",
+      pickupInstructions: "",
+      neighborhood: "",
+    },
+    null,
+    db
+  );
+  assert.equal(cleared.description, null);
+  assert.equal(cleared.allergens, null);
+  assert.equal(cleared.pickupInstructions, null);
+  assert.equal(cleared.neighborhood, null);
+});
+
+test("Regression: requestVolunteerForDonation respects donor deliveryUpdates notification preference", async () => {
+  const { db, users, seedDonor, seedNGO, notifications } = buildTestDb();
+  const donorUser = seedDonor();
+  const ngoUser = seedNGO();
+
+  // Disable deliveryUpdates for donor
+  users.set(donorUser.id, {
+    ...users.get(donorUser.id),
+    notificationPreferences: { deliveryUpdates: false, realtimeSocket: true },
+  });
+
+  const donation = await donationService.createDonation(
+    donorUser,
+    donationInput({ title: "Paneer Curry" }),
+    null,
+    db
+  );
+  await donationService.createDonationRequest(
+    ngoUser,
+    donation.id,
+    { requestedQuantity: 20 },
+    db
+  );
+  const reqList = await db.donationRequest.findMany({
+    where: { donationId: donation.id },
+  });
+  await donationService.respondToDonationRequest(
+    donorUser,
+    donation.id,
+    reqList[0].id,
+    { action: "ACCEPT" },
+    db
+  );
+
+  await deliveryService.requestVolunteerForDonation(
+    ngoUser,
+    { donationId: donation.id },
+    db,
+    { routingProvider: "disabled" }
+  );
+
+  const deliveryNotifs = [...notifications.values()].filter(
+    (n) => n.userId === donorUser.id && n.type === "DELIVERY_STATUS"
+  );
+  assert.equal(
+    deliveryNotifs.length,
+    0,
+    "DELIVERY_STATUS notification must be suppressed when deliveryUpdates=false"
+  );
+});

@@ -288,7 +288,9 @@ export default function DonorDashboardPage() {
       }
       return [saved, ...prev];
     });
-    setSelectedRecDonationId(saved.id);
+    if (EDITABLE_STATUSES.has(saved.status)) {
+      setSelectedRecDonationId(saved.id);
+    }
     loadRecommendations();
   };
 

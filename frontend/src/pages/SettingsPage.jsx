@@ -189,6 +189,28 @@ export default function SettingsPage() {
     if (form.phone.trim() && form.phone.trim().length < 7) {
       nextErrors.phone = "Phone number must be at least 7 characters.";
     }
+    if (
+      (user.role === "DONOR" || user.role === "NGO") &&
+      form.organizationName.trim().length < 2
+    ) {
+      nextErrors.organizationName =
+        "Organization name must be at least 2 characters.";
+    }
+    if (
+      (user.role === "DONOR" || user.role === "NGO") &&
+      form.address.trim().length < 4
+    ) {
+      nextErrors.address = "Address must be at least 4 characters.";
+    }
+    if (user.role === "NGO" && form.contactPerson.trim().length < 2) {
+      nextErrors.contactPerson = "Contact person must be at least 2 characters.";
+    }
+    if (
+      (user.role === "NGO" || user.role === "VOLUNTEER") &&
+      form.serviceArea.trim().length < 2
+    ) {
+      nextErrors.serviceArea = "Service area must be at least 2 characters.";
+    }
     const hasLat = form.latitude.trim() !== "";
     const hasLng = form.longitude.trim() !== "";
     if (hasLat !== hasLng) {
@@ -205,25 +227,17 @@ export default function SettingsPage() {
 
     if (user.role === "DONOR") {
       payload.donorProfile = {
-        ...(form.organizationName.trim()
-          ? { organizationName: form.organizationName.trim() }
-          : {}),
-        ...(form.address.trim() ? { address: form.address.trim() } : {}),
+        organizationName: form.organizationName.trim(),
+        address: form.address.trim(),
         latitude: hasLat ? Number(form.latitude) : null,
         longitude: hasLng ? Number(form.longitude) : null,
       };
     } else if (user.role === "NGO") {
       payload.ngoProfile = {
-        ...(form.organizationName.trim()
-          ? { organizationName: form.organizationName.trim() }
-          : {}),
-        ...(form.contactPerson.trim()
-          ? { contactPerson: form.contactPerson.trim() }
-          : {}),
-        ...(form.address.trim() ? { address: form.address.trim() } : {}),
-        ...(form.serviceArea.trim()
-          ? { serviceArea: form.serviceArea.trim() }
-          : {}),
+        organizationName: form.organizationName.trim(),
+        contactPerson: form.contactPerson.trim(),
+        address: form.address.trim(),
+        serviceArea: form.serviceArea.trim(),
         dailyMealCapacity: form.dailyMealCapacity.trim()
           ? Number(form.dailyMealCapacity)
           : null,
@@ -238,13 +252,9 @@ export default function SettingsPage() {
       };
     } else if (user.role === "VOLUNTEER") {
       payload.volunteerProfile = {
-        ...(form.address.trim() ? { address: form.address.trim() } : {}),
-        ...(form.serviceArea.trim()
-          ? { serviceArea: form.serviceArea.trim() }
-          : {}),
-        ...(form.vehicleType.trim()
-          ? { vehicleType: form.vehicleType.trim() }
-          : {}),
+        address: form.address.trim(),
+        serviceArea: form.serviceArea.trim(),
+        vehicleType: form.vehicleType.trim(),
         isAvailable: form.isAvailable,
       };
     }
@@ -255,6 +265,16 @@ export default function SettingsPage() {
       await updateProfile(payload);
       setSaveSuccess(true);
     } catch (err) {
+      if (Array.isArray(err.details) && err.details.length > 0) {
+        const mapped = {};
+        for (const issue of err.details) {
+          const leaf = String(issue.field || "").split(".").pop();
+          if (leaf && !mapped[leaf]) {
+            mapped[leaf] = issue.message;
+          }
+        }
+        setErrors((prev) => ({ ...prev, ...mapped }));
+      }
       setServerError(err.message || "Failed to update profile.");
     } finally {
       setIsSaving(false);
@@ -395,10 +415,12 @@ export default function SettingsPage() {
                   {(user.role === "DONOR" || user.role === "NGO") && (
                     <Input
                       label="Organization Name"
+                      required
                       value={form.organizationName}
                       onChange={(e) =>
                         handleFieldChange("organizationName", e.target.value)
                       }
+                      error={errors.organizationName}
                     />
                   )}
                   {user.role === "VOLUNTEER" && (
@@ -408,6 +430,7 @@ export default function SettingsPage() {
                       onChange={(e) =>
                         handleFieldChange("vehicleType", e.target.value)
                       }
+                      error={errors.vehicleType}
                     />
                   )}
                 </div>
@@ -463,17 +486,21 @@ export default function SettingsPage() {
                     <div className="form-grid-2">
                       <Input
                         label="Contact Person"
+                        required
                         value={form.contactPerson}
                         onChange={(e) =>
                           handleFieldChange("contactPerson", e.target.value)
                         }
+                        error={errors.contactPerson}
                       />
                       <Input
                         label="Service Area"
+                        required
                         value={form.serviceArea}
                         onChange={(e) =>
                           handleFieldChange("serviceArea", e.target.value)
                         }
+                        error={errors.serviceArea}
                       />
                     </div>
 
@@ -487,6 +514,7 @@ export default function SettingsPage() {
                         onChange={(e) =>
                           handleFieldChange("dailyMealCapacity", e.target.value)
                         }
+                        error={errors.dailyMealCapacity}
                       />
                       <Input
                         label="Current Required Quantity"
@@ -497,6 +525,7 @@ export default function SettingsPage() {
                         onChange={(e) =>
                           handleFieldChange("requiredQuantity", e.target.value)
                         }
+                        error={errors.requiredQuantity}
                       />
                     </div>
 
@@ -548,10 +577,12 @@ export default function SettingsPage() {
                   <>
                     <Input
                       label="Service Area"
+                      required
                       value={form.serviceArea}
                       onChange={(e) =>
                         handleFieldChange("serviceArea", e.target.value)
                       }
+                      error={errors.serviceArea}
                     />
                     <Checkbox
                       label="Available for volunteer pickup runs"
@@ -566,10 +597,12 @@ export default function SettingsPage() {
                 {user.role !== "ADMIN" && (
                   <Input
                     label="Address"
+                    required={user.role === "DONOR" || user.role === "NGO"}
                     value={form.address}
                     onChange={(e) =>
                       handleFieldChange("address", e.target.value)
                     }
+                    error={errors.address}
                   />
                 )}
 

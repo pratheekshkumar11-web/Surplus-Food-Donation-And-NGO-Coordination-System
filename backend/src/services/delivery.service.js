@@ -139,6 +139,8 @@ export async function requestVolunteerForDonation(
 
   const now = new Date();
 
+  let createdNotifs = [];
+
   const createdDelivery = await db.$transaction(async (tx) => {
     const donation = await tx.donation.findUnique({
       where: { id: donationId },
@@ -195,9 +197,9 @@ export async function requestVolunteerForDonation(
       include: DELIVERY_FULL_INCLUDE,
     });
 
-    if (donation.donorProfile?.userId && tx.notification?.create) {
-      await tx.notification.create({
-        data: {
+    if (donation.donorProfile?.userId) {
+      createdNotifs = await createNotificationsInTx(tx, [
+        {
           userId: donation.donorProfile.userId,
           type: "DELIVERY_STATUS",
           title: "Volunteer Pickup Requested",
@@ -205,11 +207,13 @@ export async function requestVolunteerForDonation(
           referenceType: "DELIVERY",
           referenceId: delivery.id,
         },
-      });
+      ]);
     }
 
     return delivery;
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   const { delivery: withRoute } = await computeAndPersistRoute(
     createdDelivery,

@@ -398,7 +398,7 @@ export async function updateDonation(
       const updateData = {
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.description !== undefined
-          ? { description: input.description }
+          ? { description: input.description || null }
           : {}),
         ...(input.category !== undefined ? { category: input.category } : {}),
         ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
@@ -411,18 +411,20 @@ export async function updateDonation(
         ...(input.dietaryTags !== undefined
           ? { dietaryTags: input.dietaryTags }
           : {}),
-        ...(input.allergens !== undefined ? { allergens: input.allergens } : {}),
+        ...(input.allergens !== undefined
+          ? { allergens: input.allergens || null }
+          : {}),
         ...(input.packagingNotes !== undefined
           ? { packagingNotes: input.packagingNotes }
           : {}),
         ...(input.pickupInstructions !== undefined
-          ? { pickupInstructions: input.pickupInstructions }
+          ? { pickupInstructions: input.pickupInstructions || null }
           : {}),
         ...(input.pickupAddress !== undefined
           ? { pickupAddress: input.pickupAddress }
           : {}),
         ...(input.neighborhood !== undefined
-          ? { neighborhood: input.neighborhood }
+          ? { neighborhood: input.neighborhood || null }
           : {}),
         ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
         ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),

@@ -936,6 +936,7 @@ export async function reviewReportByAdmin(
 
   const now = new Date();
   let stoppedDeliveryId = null;
+  let createdNotifs = [];
 
   const updatedReport = await db.$transaction(async (tx) => {
     const existing = await tx.donationReport.findUnique({
@@ -979,6 +980,7 @@ export async function reviewReportByAdmin(
     });
 
     let donationCancelled = false;
+    const notifEntries = [];
     const cancellable = new Set(["AVAILABLE", "REQUESTED", "ACCEPTED", "ASSIGNED"]);
     if (
       cancelDonation &&
@@ -1027,32 +1029,30 @@ export async function reviewReportByAdmin(
 
       donationCancelled = true;
 
-      if (existing.donation.donorProfile?.userId && tx.notification?.create) {
-        await tx.notification.create({
-          data: {
-            userId: existing.donation.donorProfile.userId,
-            type: "SYSTEM",
-            title: "Donation Cancelled After Safety Review",
-            message: `"${existing.donation.title}" was cancelled by an administrator following a food safety/compliance report: ${resolutionNotes}`,
-            referenceType: "DONATION",
-            referenceId: existing.donationId,
-          },
+      if (existing.donation.donorProfile?.userId) {
+        notifEntries.push({
+          userId: existing.donation.donorProfile.userId,
+          type: "SYSTEM",
+          title: "Donation Cancelled After Safety Review",
+          message: `"${existing.donation.title}" was cancelled by an administrator following a food safety/compliance report: ${resolutionNotes}`,
+          referenceType: "DONATION",
+          referenceId: existing.donationId,
         });
       }
     }
 
-    if (tx.notification?.create) {
-      await tx.notification.create({
-        data: {
-          userId: existing.reporterUserId,
-          type: "SYSTEM",
-          title: `Report Reviewed (${status})`,
-          message: `Thank you for flagging "${existing.donation?.title || "this listing"}". Admin outcome: ${resolutionNotes}`,
-          referenceType: "DONATION_REPORT",
-          referenceId: reportId,
-        },
+    if (existing.reporterUserId) {
+      notifEntries.push({
+        userId: existing.reporterUserId,
+        type: "SYSTEM",
+        title: `Report Reviewed (${status})`,
+        message: `Thank you for flagging "${existing.donation?.title || "this listing"}". Admin outcome: ${resolutionNotes}`,
+        referenceType: "DONATION_REPORT",
+        referenceId: reportId,
       });
     }
+
+    createdNotifs = await createNotificationsInTx(tx, notifEntries);
 
     await recordAuditLog(tx, {
       actorUserId: adminUser.id,
@@ -1091,6 +1091,8 @@ export async function reviewReportByAdmin(
       },
     });
   });
+
+  await broadcastPersistedNotifications(createdNotifs, db);
 
   if (stoppedDeliveryId) {
     emitDeliveryEvent(stoppedDeliveryId, "delivery:location_stopped", {

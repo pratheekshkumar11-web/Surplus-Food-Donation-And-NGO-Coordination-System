@@ -166,13 +166,13 @@ export default function LoginPage() {
 
           <Card variant="subtle" className="stack-md">
             <MockNotice
-              label="Static Layout Previews"
-              message="Need to inspect UI layouts without signing in? These links open static mock previews."
+              label="Role Workspace Shortcuts"
+              message="Open any role dashboard directly. Live actions and records require signing in with that role."
             />
             <div className="grid-2" style={{ gap: "0.65rem" }}>
               {ROLE_DASHBOARD_LINKS.map((item) => (
                 <Button key={item.to} variant="outline" size="sm" to={item.to}>
-                  {item.tag}: Layout Preview
+                  {item.tag} Workspace
                 </Button>
               ))}
             </div>

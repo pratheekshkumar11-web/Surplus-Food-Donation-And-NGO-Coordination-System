@@ -120,7 +120,9 @@ export default function NotificationCenter() {
     try {
       const res = await markNotificationRead(id);
       setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? res.data.notification : n))
+        unreadOnly
+          ? prev.filter((n) => n.id !== id)
+          : prev.map((n) => (n.id === id ? res.data.notification : n))
       );
       setUnreadCount(Number(res.data.unreadCount ?? 0));
     } catch (err) {
@@ -134,7 +136,9 @@ export default function NotificationCenter() {
     setIsBusy(true);
     try {
       await markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setNotifications((prev) =>
+        unreadOnly ? [] : prev.map((n) => ({ ...n, isRead: true }))
+      );
       setUnreadCount(0);
     } catch (err) {
       setError(err.message || "Unable to mark all notifications as read.");
@@ -151,11 +155,9 @@ export default function NotificationCenter() {
         aria-label={`Notifications (${unreadCount} unread)`}
         aria-expanded={open}
         onClick={() => {
-          setOpen((prev) => {
-            const next = !prev;
-            if (next) loadNotifications();
-            return next;
-          });
+          const next = !open;
+          setOpen(next);
+          if (next) loadNotifications();
         }}
       >
         <BellIcon size={17} />
